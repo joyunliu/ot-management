@@ -2759,18 +2759,26 @@ async function logout(){
 }
 async function initializeAuth(){
   const params=new URLSearchParams(location.search);
-  const errors={cancelled:'登入已取消，請再試一次',not_allowed:'此帳號未獲授權，請使用管理者允許的帳號',failed:'登入失敗，請重新嘗試'};
-  if(params.has('auth_error')){
-    showLogin(errors[params.get('auth_error')]||'登入失敗');history.replaceState(null,'',location.pathname);return;
-  }
+  const errors={cancelled:'Google 授權未完成，請重新登入',flow_expired:'登入驗證已失效，請從這個固定網址重新登入',not_allowed:'此帳號未獲授權，請使用管理者允許的帳號',failed:'登入失敗，請重新嘗試'};
+  const authError=params.has('auth_error')?(errors[params.get('auth_error')]||'登入失敗'):'';
+  if(params.has('auth_error'))history.replaceState(null,'',location.pathname);
   try{
-    authSession=await apiJSON('/api/auth/session');
+    const session=await apiJSON('/api/auth/session');
+    if(session.canonicalOrigin){
+      const target=new URL('/',session.canonicalOrigin);
+      if(params.has('auth_error'))target.searchParams.set('auth_error',params.get('auth_error'));
+      if(params.get('calendar_connected')==='1')target.searchParams.set('calendar_connected','1');
+      location.replace(target.toString());
+      return;
+    }
+    authSession=session;
     document.getElementById('pwd-screen').style.display='none';
     document.getElementById('loading').style.display='flex';
     await boot();
     if(authSession)await maybeAutoCalendarSync();
     if(params.has('calendar_connected')){history.replaceState(null,'',location.pathname);nav('settings');toast('✅ 已連接 Google 日曆，請選擇要匯入的日曆');}
-  }catch(e){showLogin(e.message==='請先登入'?'':e.message);}
+    if(authError)toast(authError,5000);
+  }catch(e){showLogin(authError||(e.message==='請先登入'?'':e.message));}
 }
 
 async function boot(){

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   config, allowedEmails, seal, unseal, cookie, setCookie, writeSession,
-  requireSession, requireSameOrigin, noStore, errorResponse,
+  requireSession, requireSameOrigin, isCanonicalHost, noStore, errorResponse,
   SESSION_COOKIE, FLOW_COOKIE, CALENDAR_SCOPES
 } from '../../lib/session.js';
 import { oauthClient } from '../../lib/google.js';
@@ -12,6 +12,22 @@ export default async function handler(req, res) {
   const action = req.query.action;
   try {
     const { origin } = config();
+    // Vercel's Visit button can open an immutable deployment URL. Move the
+    // top-level page to APP_URL before setting or looking up host-only cookies.
+    if (!isCanonicalHost(req)) {
+      if (req.method === 'GET' && action === 'session') {
+        return res.status(200).json({ canonicalOrigin: origin });
+      }
+      if (req.method === 'GET' && ['start', 'callback'].includes(action)) {
+        const target = new URL(`/api/auth/${action}`, origin);
+        const keys = action === 'start' ? ['remember', 'calendar'] : ['code', 'state', 'error'];
+        for (const key of keys) {
+          if (typeof req.query[key] === 'string') target.searchParams.set(key, req.query[key]);
+        }
+        return res.redirect(302, target.toString());
+      }
+      return res.status(409).json({ error: '請從固定的網站網址開啟系統' });
+    }
     if (action === 'session' && req.method === 'GET') {
       const session = requireSession(req);
       return res.status(200).json({ email: session.email, calendarConnected: CALENDAR_SCOPES.every(s => (session.scope || '').split(' ').includes(s)), expiresAt: session.exp });
@@ -43,8 +59,14 @@ export default async function handler(req, res) {
     if (action === 'callback' && req.method === 'GET') {
       const flow = unseal(cookie(req, FLOW_COOKIE), FLOW_COOKIE);
       setCookie(res, FLOW_COOKIE, '', 0);
-      if (!flow || !req.query.state || req.query.state !== flow.state || req.query.error || typeof req.query.code !== 'string') {
-        return res.redirect(302, `${origin}/?auth_error=cancelled`);
+      if (!flow || typeof req.query.state !== 'string' || req.query.state !== flow.state) {
+        return res.redirect(302, `${origin}/?auth_error=flow_expired`);
+      }
+      if (req.query.error) {
+        return res.redirect(302, `${origin}/?auth_error=${req.query.error === 'access_denied' ? 'cancelled' : 'failed'}`);
+      }
+      if (typeof req.query.code !== 'string') {
+        return res.redirect(302, `${origin}/?auth_error=failed`);
       }
       const client = oauthClient();
       const { tokens } = await client.getToken({ code: req.query.code, codeVerifier: flow.verifier });

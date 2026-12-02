@@ -32,6 +32,12 @@ Vercel 靜態頁面搭配 Node.js API，沿用原有 Google 試算表資料。�
 
 日曆存取權杖與 refresh token 只存在加密的 HttpOnly Cookie，不傳給前端 JavaScript。撤銷日曆授權可到 Google 帳號「第三方應用程式與服務」移除本應用程式。移除允許信箱會立即阻擋該帳號的後續 API 請求；不影響 Google 端日曆內容。
 
+## 固定登入網址與 Vercel Preview
+
+`APP_URL` 必須使用已登記 Google OAuth 回呼的固定網站來源。Vercel 的 Visit 可能開啟單次部署網址；系統會先導回 `APP_URL`，再建立登入流程 Cookie 或檢查登入狀態。單次部署網址不會另建一份登入狀態，也不會使用跨網域 Cookie。
+
+將 `APP_URL` 設定的分支網址加入書籤，避免重新建立部署後連到舊版本。使用同一個瀏覽器、保持登入選項已勾選且未清除 Cookie 時，重新開啟會沿用既有登入。無痕模式或瀏覽器主動清除網站資料仍會要求重新登入。只有 Google 明確回傳 `access_denied` 才顯示授權未完成；驗證 Cookie 遺失或逾期會另行說明，不會一律標為使用者取消。
+
 ## 本機驗證
 
 ```sh

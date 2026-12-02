@@ -10,7 +10,7 @@ import soap from '../api/generate-soap.js';
 Object.assign(process.env,{APP_URL:'https://example.test',GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-secret',SESSION_SECRET:'test-only-session-secret-at-least-32-characters',ALLOWED_EMAILS:'owner@example.test'});
 function response(){return {code:200,headers:{},status(n){this.code=n;return this;},json(data){this.data=data;return this;},setHeader(k,v){this.headers[k]=v;},getHeader(k){return this.headers[k];},redirect(n,url){this.code=n;this.location=url;return this;}};}
 const session=(extra={})=>({email:'owner@example.test',exp:Date.now()+60000,remember:true,...extra});
-const request=(extra={})=>({method:'GET',headers:{},query:{},...extra});
+const request=(extra={})=>({method:'GET',query:{},...extra,headers:{host:'example.test',...(extra.headers||{})}});
 const withSession=(value=session())=>`${SESSION_COOKIE}=${seal(value,SESSION_COOKIE)}`;
 test('Encrypted sessions reject tampering, expiry, wrong purpose and removed allowlist entries',()=>{
  const data=session(), token=seal(data,SESSION_COOKIE);
@@ -40,7 +40,7 @@ test('Login starts with PKCE, state, nonce and only identity scopes; Calendar sc
  const flow=unseal(cookie.split(';')[0].slice(FLOW_COOKIE.length+1),FLOW_COOKIE);assert.equal(flow.remember,true);
 });
 test('Callback rejects an absent/incorrect OAuth state without exchanging credentials',async()=>{
- const res=response();await auth(request({query:{action:'callback',state:'forged',code:'forged'}}),res);assert.match(res.location,/auth_error=cancelled/);
+ const res=response();await auth(request({query:{action:'callback',state:'forged',code:'forged'}}),res);assert.match(res.location,/auth_error=flow_expired/);
 });
 test('Verified identity must match nonce, allowlist and connected account',async()=>{
  const originalGet=OAuth2Client.prototype.getToken,originalVerify=OAuth2Client.prototype.verifyIdToken;
@@ -85,4 +85,50 @@ test('Browser source contains no service key, shared PIN or direct Sheets token 
  assert.doesNotMatch(html,/BEGIN PRIVATE KEY|const SA_KEY|const SA_EMAIL|input==='1106'|oauth2.googleapis.com\/token|boot\(\);\s*<\/script>/);
  assert.match(html,/initializeAuth\(\)/);
  assert.ok(html.includes('function openGoalModal'));assert.ok(html.includes('function openAssessModal'));
+});
+
+test('Deployment URL redirects to the configured host before creating a login flow cookie',async()=>{
+ const res=response();await auth(request({headers:{host:'deployment-hash.vercel.app'},query:{action:'start',remember:'1'}}),res);
+ assert.equal(res.location,'https://example.test/api/auth/start?remember=1');
+ assert.equal(res.headers['Set-Cookie'],undefined);
+});
+test('Session probe on a deployment URL sends only the canonical origin, never identity',async()=>{
+ const res=response();await auth(request({headers:{host:'deployment-hash.vercel.app',cookie:withSession()},query:{action:'session'}}),res);
+ assert.equal(res.code,200);assert.deepEqual(res.data,{canonicalOrigin:'https://example.test'});
+});
+test('Non-canonical API hosts cannot read a replayed session or modify it',async()=>{
+ const res=response();await sheets(request({headers:{host:'deployment-hash.vercel.app',cookie:withSession()},query:{path:''}}),res);
+ assert.equal(res.code,409);
+ const logout=response();await auth(request({method:'POST',headers:{host:'deployment-hash.vercel.app',origin:'https://example.test',cookie:withSession()},query:{action:'logout'}}),logout);
+ assert.equal(logout.code,409);assert.equal(logout.headers['Set-Cookie'],undefined);
+});
+test('Wrong-host callback returns to the fixed callback without consuming the flow cookie',async()=>{
+ const res=response();await auth(request({headers:{host:'deployment-hash.vercel.app'},query:{action:'callback',state:'state',code:'code',next:'https://evil.example'}}),res);
+ const redirect=new URL(res.location);assert.equal(redirect.origin,'https://example.test');assert.equal(redirect.pathname,'/api/auth/callback');
+ assert.equal(redirect.searchParams.get('state'),'state');assert.equal(redirect.searchParams.get('code'),'code');assert.equal(redirect.searchParams.has('next'),false);
+ assert.equal(res.headers['Set-Cookie'],undefined);
+});
+test('Only an explicit Google access_denied is labelled cancellation',async()=>{
+ const flow={state:'state',nonce:'nonce',verifier:'verifier',remember:true,exp:Date.now()+60000};
+ const headers={cookie:`${FLOW_COOKIE}=${seal(flow,FLOW_COOKIE)}`};
+ let res=response();await auth(request({headers,query:{action:'callback',state:'state',error:'access_denied'}}),res);assert.match(res.location,/auth_error=cancelled/);
+ res=response();await auth(request({headers,query:{action:'callback',state:'state',error:'server_error'}}),res);assert.match(res.location,/auth_error=failed/);
+ res=response();await auth(request({headers,query:{action:'callback',state:'wrong',code:'code'}}),res);assert.match(res.location,/auth_error=flow_expired/);
+});
+test('Remembered OAuth login remains authenticated in a fresh browser session request',async()=>{
+ const originalGet=OAuth2Client.prototype.getToken,originalVerify=OAuth2Client.prototype.verifyIdToken;
+ OAuth2Client.prototype.getToken=async()=>({tokens:{id_token:'mock-id',scope:'openid email'}});
+ OAuth2Client.prototype.verifyIdToken=async()=>({getPayload:()=>({email:'owner@example.test',email_verified:true,nonce:'nonce'})});
+ try {
+  for(const remember of [true,false]){
+   const flow={state:'state',nonce:'nonce',verifier:'verifier',remember,exp:Date.now()+60000};
+   const res=response();await auth(request({query:{action:'callback',state:'state',code:'code'},headers:{cookie:`${FLOW_COOKIE}=${seal(flow,FLOW_COOKIE)}`}}),res);
+   const saved=res.headers['Set-Cookie'].find(s=>s.startsWith(SESSION_COOKIE+'='));assert.ok(saved);
+   assert.match(saved,/Path=\/; HttpOnly; Secure; SameSite=Lax/);assert.doesNotMatch(saved,/Domain=/);
+   if(remember){const age=Number(saved.match(/Max-Age=(\d+)/)[1]);assert.ok(age>=2591998&&age<=2592000);}else assert.doesNotMatch(saved,/Max-Age=/);
+   const reopened=response();await auth(request({query:{action:'session'},headers:{cookie:saved.split(';')[0]}}),reopened);
+   assert.equal(reopened.code,200);assert.equal(reopened.data.email,'owner@example.test');
+   assert.ok(reopened.data.expiresAt>Date.now()+(remember?29*86400_000:7*3600_000));
+  }
+ } finally {OAuth2Client.prototype.getToken=originalGet;OAuth2Client.prototype.verifyIdToken=originalVerify;}
 });
