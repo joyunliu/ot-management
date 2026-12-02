@@ -10,38 +10,10 @@
 <title>兒童職能治療管理系統</title>
 <style>
 /* System fonts - no external loading needed */
+.week-case{display:flex;align-items:center;gap:12px;width:100%;padding:12px 0;border:0;border-bottom:1px solid var(--border);background:transparent;text-align:left;cursor:pointer;color:var(--navy);font:inherit;font-size:14px;flex-wrap:wrap}
+.import-row{border-bottom:1px solid var(--border);padding:14px 0;font-size:14px}
 </style>
-<script>
-// Web Crypto JWT - works natively on iOS Safari without external libraries
-async function signJWT(header, payload, pemKey) {
-  const b64u = s => btoa(s).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
-  const b64uEncode = obj => b64u(JSON.stringify(obj));
-  
-  // Parse PEM key
-  const pemContents = pemKey
-    .replace('-----BEGIN PRIVATE KEY-----','')
-    .replace('-----END PRIVATE KEY-----','')
-    .replace(/\s/g,'');
-  const binaryDer = Uint8Array.from(atob(pemContents), c => c.charCodeAt(0));
-  
-  const cryptoKey = await crypto.subtle.importKey(
-    'pkcs8', binaryDer.buffer,
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false, ['sign']
-  );
-  
-  const signingInput = b64uEncode(header) + '.' + b64uEncode(payload);
-  const encoder = new TextEncoder();
-  const signature = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5', cryptoKey, encoder.encode(signingInput)
-  );
-  
-  const b64uSig = btoa(String.fromCharCode(...new Uint8Array(signature)))
-    .replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
-  
-  return signingInput + '.' + b64uSig;
-}
-</script>
+
 <style>
 :root{
   --bg:#F7F4EF;--card:#fff;--sage:#7BAF8E;--sage-d:#4E8A65;--sage-l:#D4EAD9;
@@ -172,10 +144,11 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 <div id="pwd-screen" style="position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:9999;flex-direction:column;gap:16px">
   <div style="font-family:Georgia,serif;font-size:24px;color:var(--navy);font-weight:700">🌿 OT 個案管理</div>
   <div style="background:var(--card);border-radius:16px;padding:28px 32px;border:1px solid var(--border);width:280px;text-align:center">
-    <div style="font-size:14px;color:var(--muted);margin-bottom:16px">請輸入密碼</div>
-    <input id="pwd-input" type="password" placeholder="••••" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--border);font-size:20px;text-align:center;letter-spacing:8px;outline:none;font-family:inherit;margin-bottom:12px" onkeydown="if(event.key==='Enter')checkPwd()">
-    <div id="pwd-error" style="color:var(--red);font-size:12px;margin-bottom:8px;display:none">密碼錯誤，請再試一次</div>
-    <button onclick="checkPwd()" style="width:100%;padding:12px;background:var(--sage-d);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit">進入</button>
+    <p style="color:var(--muted);font-size:14px">使用已授權的 Google 帳號登入</p>
+    <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:16px 0;text-align:left"><input type="checkbox" id="remember-login" checked>在這台個人裝置保持登入 30 天</label>
+    <p style="font-size:12px;color:var(--muted)">共用裝置請取消勾選，使用完畢後登出。</p>
+    <div id="login-error" role="status" style="font-size:14px;color:var(--red);margin:12px 0"></div>
+    <button class="btn btn-sage btn-full" onclick="startLogin()">使用 Google 帳號登入</button>
   </div>
 </div>
 <div id="loading" style="display:none"><div class="sp"></div><p style="font-size:14px;color:var(--muted)">載入中…</p></div>
@@ -203,42 +176,13 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 <div class="overlay" id="modal-assess"><div class="sheet"><div class="handle" style="cursor:grab"></div><div style="text-align:center;font-size:10px;color:var(--muted);margin-top:4px">向下滑動關閉</div><div class="mhead" id="mas-title">評估記錄</div><div class="mbody" id="mas-body"></div></div></div>
 <div class="overlay" id="modal-milestone"><div class="sheet"><div class="handle" style="cursor:grab"></div><div style="text-align:center;font-size:10px;color:var(--muted);margin-top:4px">向下滑動關閉</div><div class="mhead" id="mm-title">發展里程碑</div><div class="mbody" id="mm-body"></div></div></div>
  
+<script src="/assets/workflows.js"></script>
 <script>
 // ══════════════════════════════════════════════════
 // CONFIG
 // ══════════════════════════════════════════════════
-const SHEET_ID='10PwkygvatxXnJPMTGHGi0OxQqhhZuO1PiV0eK296OLY';
-const BACKUP_API_URL='https://script.google.com/macros/s/AKfycbwQ7bqA7qRqBhEeC00nm7IQWid7inaqMVbh4wPQnanu1LBtwYy_dvQSMwai6ywMlkyu/exec';
 const TRASH_SHEET_NAME='刪除備份';
-const SA_EMAIL='ot-manager@ot-management-494211.iam.gserviceaccount.com';
-const SA_KEY=`-----BEGIN PRIVATE KEY-----
-MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCumfY50kwS+6ql
-Uu/td3HJwAItEi5Cr7LozIZvIEogrbqC48fzkbVgozAJ6aQw8fhWHUxKUA5vLm7o
-w7lSLiuq7qHaGVK7THb4hlq6EyU3Ve/vuASiYCabNJZzK9GqZKZKsHfHBU3QaU0O
-uBw6JJsVfU85JrZK5UUdFkUuMnuWzGww8N2OyKBIgIQNioTXVkOvhOYM2ww/mgYT
-L1qdIeObgU20vWN2RLiDrvSqdxKcynPO8uPqN8qdvRUGP5mKUrAdQUdlRk42pIlm
-5qBFBYh3D6l63pc5feSjyHmB0h0cuuqOqhfO5vBSvh2VakMsxA6O6kx9SjfT+0YF
-+ct3/eIVAgMBAAECggEABTCfF+bNnpaiL6hbtXzcFV5lyI+wCTweQg4kSws6naaN
-8vddplQoM0w4FxW9rO759Ggjo3JzDDB+spOj/4XPHZVazitIoR5VS5VfMh7ad7IQ
-MzMbcvUozwSJs7iZ32n+/Gmq7pZHuU0/MZPc7CIe680nmYzYrp8kH9V3FUS1Lw06
-pShLo6qlYK5JTrJ25xN9I5hZGtS+IRzWTkimp8OygY3wvkrasclFjo7beK/il97o
-OYDZWVu1FVsX6SUuCSV/GKp+Jf+db2TnPKIC7/T6WVcQrr7/cvxfiqnDaEEwxrsA
-G2/X6KPgCv10pRsqCofJr3QVTrHDNjkReiIEt5iVQQKBgQDX1bnK7jQtX/+36u2t
-b404tjsPGksLg5Hl7phg+/8U2wEKw8zpdtlfJuBIV8/pnewGPR6vc+NN2Wxp6TI+
-HcOtIvXFFsz4O05u4VbFuCj1vPI5SuC/eIYrv0OOTNU+t1abhVsSTxFQu4+9H0Pm
-NBynUYpJgXNKdvz2TaRim/QL1QKBgQDPF+SrngM+iwHVdg6tqcTmvsWPESz0hoZL
-D1AhrPgq9u0mpm2hQI8RcvzwoDFPpmvFNuhMOIgxbq69EpfItDvftGd1cTsnNeVM
-/9yx8OlHsbIzrTl/oUtI0YeBRAI05W5YAcqwTmEOKOs7qgmJuZCo/K8v1N9y1CRc
-t3k05ZDdQQKBgFLLVb4WqkVNshanNA134UCEBxvABlGgYvNFF4b8o9koObobahuU
-z8XEb/zQUp1XSxcJkx/S4LsYUJJANlnFqS5dXtH/8Ri4B1pZbqPiBTRfCrwXkSdh
-4HYfpJaNuq+YPMzj1w+q7QV/LaBqwe0oyGUWzmlsEwHZqygAmLKLCI8RAoGAFJMM
-Hdy598m5qeprtOcr77y+ReNv8u82gliIHoBfu20CzJc2RxHx5MrmxEU2APLIvDQj
-SgdHyJl1dMVXHRKC7EuxB6LzPIcHO+ojk+4aTwwhZy7rinmM0DQ44SfPjE/K8aVj
-7LYswEpibHANOIieDZvlD7x3YqIe5rM3sICqLsECgYAEVYxX2BUTQkGHQ08HqtWD
-bdavsI7i4RVlN+SsxSTkR0S71DfzEdYlDPBqCERb+XRSmguBCBPsA8cDBb3p8Es8
-nPLZXtPPLP3yG2YOEuHHMlYTgWWFg99J3g22Jh8SpjXrZSWq47Qf7ctnLl+KCoa2
-/UZy5Wi9xg8aaHupJ39xWQ==
------END PRIVATE KEY-----`;
+
  
 // ══════════════════════════════════════════════════
 // CONSTANTS
@@ -353,7 +297,7 @@ function isSuspiciousDrop(key,newLen){
 }
 let calYear=new Date().getFullYear(), calMonth=new Date().getMonth(), calSel=null;
 let incomeYear=new Date().getFullYear(), incomeMonth=new Date().getMonth();
-let accessToken=null, tokenExpiry=0;
+let authSession=null, caseView='week', caseWeekOffset=0;
 let soapActiveTab='S';
 let lastDeletedNote = null;
 let undoNoteTimer = null;
@@ -421,18 +365,6 @@ async function undoDeleteNote(){
 // ══════════════════════════════════════════════════
 // JWT AUTH
 // ══════════════════════════════════════════════════
-async function getAccessToken(){
-  if(accessToken&&Date.now()<tokenExpiry)return accessToken;
-  const now=Math.floor(Date.now()/1000);
-  const header={alg:'RS256',typ:'JWT'};
-  const payload={iss:SA_EMAIL,scope:'https://www.googleapis.com/auth/spreadsheets',aud:'https://oauth2.googleapis.com/token',exp:now+3600,iat:now};
-  const jwt=await signJWT(header,payload,SA_KEY);
-  const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${jwt}`});
-  const d=await res.json();
-  if(!d.access_token)throw new Error('Token error: '+JSON.stringify(d));
-  accessToken=d.access_token;tokenExpiry=Date.now()+3500*1000;return accessToken;
-}
- 
 // ══════════════════════════════════════════════════
 // SHEETS API
 // ══════════════════════════════════════════════════
@@ -441,10 +373,9 @@ async function sheetFetch(url,opts={},label='sheet'){
   let lastErr;
   for(let attempt=0;attempt<3;attempt++){
     try{
-      const t=await getAccessToken();
-      const r=await fetch(url,{...opts,headers:{...(opts.headers||{}),Authorization:`Bearer ${t}`}});
+      const r=await fetch('/api/sheets?path='+encodeURIComponent(url.slice('/sheet'.length)),opts);
       if(r.ok)return r;
-      if(r.status===401){accessToken=null;tokenExpiry=0;}
+      if(r.status===401){showLogin('登入已到期，請重新登入');throw new Error('登入已到期');}
       if(r.status===401||r.status===429||r.status>=500){
         lastErr=new Error(`${label} failed ${r.status}`);
       }else{
@@ -459,15 +390,14 @@ async function sheetFetch(url,opts={},label='sheet'){
   }
   throw lastErr||new Error(label+' failed');
 }
-const SHEETS_BASE=()=>`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}`;
+const SHEETS_BASE=()=>'/sheet';
 async function sheetGet(range){const r=await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}`,{},'get');return(await r.json()).values||[];}
 async function sheetSet(range,values){await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}?valueInputOption=RAW`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({range,majorDimension:'ROWS',values})},'set');}
 async function sheetAppend(range,values){await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({range,majorDimension:'ROWS',values})},'append');}
 async function sheetClear(range){await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}:clear`,{method:'POST'},'clear');}
 async function sheetBatchUpdate(requests){await sheetFetch(`${SHEETS_BASE()}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests})},'batchUpdate');}
 async function ensureTrashSheet(){
-  const t=await getAccessToken();
-  const res=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=sheets.properties.title`,{headers:{Authorization:`Bearer ${t}`}});
+  const res=await sheetFetch('/sheet?fields=sheets.properties.title');
   const data=await res.json();
   const titles=(data.sheets||[]).map(s=>s.properties.title);
   if(!titles.includes(TRASH_SHEET_NAME)){
@@ -500,16 +430,13 @@ async function backupDeletedNoteToTrash(note){
     await sheetAppend(`${TRASH_SHEET_NAME}!A2`, [row]);
   }catch(e){
     console.warn('Trash backup failed',e);
-    try{
-      await fetch(BACKUP_API_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({type:'deleted_note_backup',note,deletedAt:new Date().toISOString()})});
-    }catch(err){console.warn('Backup API failed',err);}
+    toast('⚠️ 刪除備份失敗，請確認連線');
   }
 }
  
 async function initSheets(){
   // Just verify connection works - sheets should already be created manually
-  const t=await getAccessToken();
-  const res=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=sheets.properties.title`,{headers:{Authorization:`Bearer ${t}`}});
+  const res=await sheetFetch('/sheet?fields=sheets.properties.title');
   const data=await res.json();
   if(!data.sheets) throw new Error('Cannot access spreadsheet. Check permissions.');
   const existingSheets=data.sheets.map(s=>s.properties.title);
@@ -525,16 +452,16 @@ async function initSheets(){
 // ══════════════════════════════════════════════════
 async function loadAll(opts={}){
   const interactive = opts.interactive!==false; // true = 手動同步/初次載入, false = 背景自動同步
-  const t=await getAccessToken();
-  const ranges=['個案!A2:N999','預約!A2:M999','目標!A2:G999','紀錄!A2:K999','評估!A2:I999','里程碑!A2:J999','設定!A2:B99','初評報告!A2:C999'];
-  const url=`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values:batchGet?`+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&');
-  const res=await fetch(url,{headers:{Authorization:`Bearer ${t}`}});
+  const ranges=['個案!A2:N999','預約!A2:O999','目標!A2:G999','紀錄!A2:K999','評估!A2:I999','里程碑!A2:J999','設定!A2:B99','初評報告!A2:C999'];
+  const url='/sheet/values:batchGet?'+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&');
+  const res=await sheetFetch(url);
   const json=await res.json();
+  if(!authSession)throw new Error('請先登入');
   if(!json.valueRanges) throw new Error('batchGet failed: '+(json.error?.message||JSON.stringify(json)));
   const [cases,appts,goals,notes,assessments,milestones,settings,initialAssessments]=json.valueRanges.map(r=>r.values||[]);
   const newData={
     cases:cases.map(r=>({id:r[0],name:r[1]||'',dob:r[2]||'',gender:r[3]||'',diagnosis:r[4]||'',diagOther:r[5]||'',guardian:r[6]||'',phone:r[7]||'',sessions:+r[8]||0,status:r[9]||'active',color:r[10]||COLORS[0],note:r[11]||'',enrolled:r[12]||'',deferred:r[13]||''})),
-    appts:appts.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',time:r[3]||'',duration:+r[4]||50,fee:+r[5]||0,note:r[6]||'',status:r[7]||'upcoming',type:r[8]||'individual',groupSize:+r[9]||1,timeSlot:r[10]||'weekday'})),
+    appts:appts.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',time:r[3]||'',duration:+r[4]||50,fee:+r[5]||0,note:r[6]||'',status:r[7]||'upcoming',type:r[8]||'individual',groupSize:+r[9]||1,timeSlot:r[10]||'day',recurring:r[11]||'once',recurringId:r[12]||'',googleCalendarId:r[13]||'',googleEventId:r[14]||''})),
     goals:goals.map(r=>({id:r[0],caseId:r[1],area:r[2]||'',goal:r[3]||'',target:r[4]||'',progress:+r[5]||0,status:r[6]||'active'})),
     notes:notes.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',attendance:r[3]||'present',soapS:r[4]||'',soapO:r[5]||'',soapA:r[6]||'',soapP:r[7]||'',activities:r[8]||'',parentNote:r[9]||'',therapist:r[10]||''})),
     assessments:assessments.map(r=>({id:r[0],caseId:r[1],tool:r[2]||'',date:r[3]||'',scores:r[4]||'',percentiles:r[5]||'',subtestResults:r[6]||'',notes:r[7]||'',recommendations:r[8]||''})),
@@ -635,7 +562,7 @@ async function saveTable(key,sheet,lastCol,label,arr,mapRow,syncKey){
 }
 const saveAll = (key) => ({
   cases:  async()=>{await saveTable('cases','個案','N','個案',DB.cases,c=>[c.id,c.name,c.dob,c.gender||'',c.diagnosis,c.diagOther||'',c.guardian,c.phone,c.sessions,c.status,c.color,c.note,c.enrolled||'',c.deferred||''],'cases');saveCache();},
-  appts:  async()=>{await saveTable('appts','預約','M','預約',DB.appts,a=>[a.id,a.caseId,a.date,a.time,a.duration,a.fee,a.note,a.status,a.type,a.groupSize,a.timeSlot,a.recurring||'once',a.recurringId||''],'appts');},
+  appts:  async()=>{await saveTable('appts','預約','O','預約',DB.appts,a=>[a.id,a.caseId,a.date,a.time,a.duration,a.fee,a.note,a.status,a.type,a.groupSize,a.timeSlot,a.recurring||'once',a.recurringId||'',a.googleCalendarId||'',a.googleEventId||''],'appts');},
   goals:  async()=>{await saveTable('goals','目標','G','目標',DB.goals,g=>[g.id,g.caseId,g.area,g.goal,g.target,g.progress,g.status],'goals');},
   notes:  async()=>{await saveTable('notes','紀錄','K','紀錄',DB.notes,n=>[n.id,n.caseId,n.date,n.attendance,n.soapS,n.soapO,n.soapA,n.soapP,n.activities,n.parentNote,n.therapist],'notes');},
   assess: async()=>{await saveTable('assess','評估','I','評估',DB.assessments,a=>[a.id,a.caseId,a.tool,a.date,a.scores,a.percentiles,a.subtestResults||'{}',a.notes,a.recommendations],'assessments');},
@@ -652,7 +579,7 @@ function dangerConfirmDialog(msg, onConfirm, onCancel){
   overlay.innerHTML=`<div style="background:#fff;border-radius:16px;padding:24px;max-width:320px;width:100%;text-align:center">
     <div style="font-size:24px;margin-bottom:12px">🚨</div>
     <div style="font-size:15px;font-weight:600;color:var(--navy);margin-bottom:8px">資料量異常，請確認</div>
-    <div style="font-size:13px;color:var(--muted);margin-bottom:20px;white-space:pre-line">${msg}</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:20px;white-space:pre-line">${escapeHTML(msg)}</div>
     <div style="display:flex;gap:10px">
       <button id="dcd-cancel" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:#fff;font-size:14px;cursor:pointer;font-family:inherit">取消，保留原資料</button>
       <button id="dcd-confirm" style="flex:1;padding:10px;border-radius:10px;border:none;background:var(--red);color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">仍要繼續</button>
@@ -680,7 +607,7 @@ function confirmDialog(msg, onConfirm){
   overlay.innerHTML=`<div style="background:#fff;border-radius:16px;padding:24px;max-width:300px;width:100%;text-align:center">
     <div style="font-size:24px;margin-bottom:12px">⚠️</div>
     <div style="font-size:15px;font-weight:600;color:var(--navy);margin-bottom:8px">確認刪除</div>
-    <div style="font-size:13px;color:var(--muted);margin-bottom:20px">${msg}</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:20px">${escapeHTML(msg)}</div>
     <div style="display:flex;gap:10px">
       <button id="cd-cancel" style="flex:1;padding:10px;border-radius:10px;border:1px solid var(--border);background:#fff;font-size:14px;cursor:pointer;font-family:inherit">取消</button>
       <button id="cd-confirm" style="flex:1;padding:10px;border-radius:10px;border:none;background:var(--red);color:#fff;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit">確認刪除</button>
@@ -781,7 +708,7 @@ function firstDay(y,m){return new Date(y,m,1).getDay();}
 async function syncAll(){
   const btn=document.getElementById('syncBtn');
   btn.style.animation='spin .8s linear infinite';
-  try{await loadAll();saveCache();render();toast('✅ 已同步最新資料');}
+  try{await loadAll();await maybeAutoCalendarSync();saveCache();render();toast('✅ 已同步最新資料');}
   catch(e){toast('❌ 同步失敗，請檢查網路');}
   finally{btn.style.animation='';btn.textContent='⟳ 同步';}
 }
@@ -922,6 +849,8 @@ function renderCases(){
     <div class="ptitle" style="margin-bottom:0">個案管理</div>
     <button class="btn btn-sage btn-sm" onclick="openCaseModal()">+ 新增</button>
   </div>
+  <div class="tabs"><button class="tab${caseView==='week'?' active':''}" onclick="caseView='week';render()">依星期</button><button class="tab${caseView==='list'?' active':''}" onclick="caseView='list';render()">全部清單</button></div>
+  ${caseView==='week'?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0"><button class="btn btn-sm btn-sage" onclick="caseWeekOffset--;render()">上週</button><strong>${OTWorkflows.week(caseWeekOffset)[0]} ～ ${OTWorkflows.week(caseWeekOffset)[6]}</strong><button class="btn btn-sm btn-sage" onclick="caseWeekOffset++;render()">下週</button><button class="btn btn-sm" onclick="caseWeekOffset=0;render()">本週</button></div><p class="psub">依實際預約排列，同一個案可出現在不同天；調課後會跟著更新。</p>`:''}
   <input class="search" id="caseSearch" placeholder="搜尋姓名或診斷…" oninput="filterCases()">
   <div class="tabs" style="margin-bottom:10px">${statusTabs.map(([k,l])=>`<button class="tab${caseStatusFilter===k?' active':''}" onclick="setCaseStatusFilter('${k}')">${l} ${counts[k]}</button>`).join('')}</div>
   <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
@@ -934,7 +863,7 @@ function renderCases(){
       <option value="ageDesc"${caseSortMode==='ageDesc'?' selected':''}>年齡（大到小）</option>
     </select>
   </div>
-  <div class="case-grid" id="caseGrid">${renderCaseCards(getCaseList())}</div>`;
+  <div id="caseGrid">${renderCaseContent(getCaseList())}</div>`;
 }
 function renderCaseCards(list){
   if(!list.length)return`<div class="empty" style="grid-column:1/-1"><div class="ei">👤</div>找不到符合條件的個案</div>`;
@@ -952,7 +881,16 @@ function renderCaseCards(list){
   </div>`;
   }).join('');
 }
-function filterCases(){const g=document.getElementById('caseGrid');if(g)g.innerHTML=renderCaseCards(getCaseList());}
+function renderCaseContent(list){
+  if(caseView==='list')return `<div class="case-grid">${renderCaseCards(list)}</div>`;
+  const dates=OTWorkflows.week(caseWeekOffset);
+  const labels=['星期一','星期二','星期三','星期四','星期五','星期六','星期日'];
+  const groups=OTWorkflows.weekGroups(list,DB.appts,dates);
+  const scheduled=new Set(groups.flatMap(g=>g.appointments.map(a=>a.caseId)));
+  return groups.map((g,i)=>`<section class="card"><h2 style="font-size:16px;margin:0 0 12px">${labels[i]} <span style="color:var(--muted);font-size:14px">${g.date.slice(5)} · ${g.appointments.length} 筆預約</span></h2>${g.appointments.length?g.appointments.map(a=>`<button class="week-case" data-case-id="${escapeHTML(a.caseId)}" onclick="selectCase(this.dataset.caseId)"><strong>${escapeHTML(a.time)}</strong><span>${escapeHTML(a.case.name)}</span><span style="margin-left:auto;color:var(--muted)">${typeLabel(a.type,a.groupSize)} · ${a.status==='done'?'已完成':'預約中'}</span></button>`).join(''):'<p style="color:var(--muted);font-size:14px;margin:0">當天沒有符合條件的預約</p>'}</section>`).join('')+
+    `<details class="card"><summary>本週未排預約的個案（${list.filter(c=>!scheduled.has(c.id)).length} 位）</summary><div class="case-grid" style="margin-top:12px">${renderCaseCards(list.filter(c=>!scheduled.has(c.id)))}</div></details>`;
+}
+function filterCases(){const g=document.getElementById('caseGrid');if(g)g.innerHTML=renderCaseContent(getCaseList());}
 function selectCase(id){currentCase=DB.cases.find(c=>c.id===id);currentCaseTab='info';showArchivedAppts=false;caseDetailReturnNav='cases';render();}
  
 // ══════════════════════════════════════════════════
@@ -1155,6 +1093,7 @@ function renderCalendar(){
     <div class="ptitle" style="margin-bottom:0">行事曆</div>
     <button class="btn btn-peach btn-sm" onclick="openApptModal()">+ 新增預約</button>
   </div>
+  ${renderGoogleCalendarBar()}
   <div class="card">
     <div class="cal-hd">
       <button class="cal-nav" onclick="calYear=${calMonth===0?calYear-1:calYear};calMonth=${calMonth===0?11:calMonth-1};calSel=null;render()">‹</button>
@@ -1279,7 +1218,10 @@ function renderIncome(){
 function renderSettings(){
   const s=DB.settings;
   return`
-  <div class="ptitle">收費設定 ⚙️</div>
+  <div class="ptitle">設定 ⚙️</div>
+  <div class="card"><h2 style="font-size:16px">登入帳號</h2><p>${escapeHTML(authSession?.email||'')}</p><p style="font-size:14px;color:var(--muted)">登入有效至 ${authSession?new Date(authSession.expiresAt).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'}):'–'}</p><button class="btn btn-sm" onclick="logout()">登出這台裝置</button></div>
+  ${renderGoogleSettings()}
+  <h2 style="font-size:18px">收費設定</h2>
   <div class="psub">依課程類型與時段設定費用</div>
   <div class="card">
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
@@ -1547,6 +1489,7 @@ function openEditApptModal(id){
   const a=DB.appts.find(x=>x.id===id);if(!a)return;
   document.getElementById('ma-title').textContent='編輯預約';
   document.getElementById('ma-body').innerHTML=`
+  ${a.googleEventId?'<p style="font-size:14px;color:var(--muted)">此預約來自行政的 Google 日曆。這裡的修改不會寫回 Google；下次匯入會以行政日曆更新時間，費用與註記保留。</p>':''}
   <div class="fg"><label class="fl">個案</label>
     <select class="fsel" id="af-case" onchange="autoFillFee()">
       ${DB.cases.map(c=>`<option value="${c.id}"${c.id===a.caseId?' selected':''}>${c.name}</option>`).join('')}
@@ -1740,7 +1683,7 @@ function renumberActivityBlocks(){
 
 function getNoteDraftKey(editId=null){
   const caseId=currentCase?.id||'unknown';
-  return `ot_note_draft_${caseId}_${editId||'new'}`;
+  return `ot_note_draft_${authSession?.email||''}_${caseId}_${editId||'new'}`;
 }
 function collectNoteFormDraft(){
   return {
@@ -1751,14 +1694,14 @@ function collectNoteFormDraft(){
   };
 }
 function saveNoteDraft(){
-  try{localStorage.setItem(getNoteDraftKey(window._editNoteId||null), JSON.stringify(collectNoteFormDraft()));}
+  try{sessionStorage.setItem(getNoteDraftKey(window._editNoteId||null), JSON.stringify(collectNoteFormDraft()));}
   catch(e){console.warn('note draft save failed',e);}
 }
 function loadNoteDraft(editId=null){
-  try{const raw=localStorage.getItem(getNoteDraftKey(editId));return raw?JSON.parse(raw):null;}
+  try{const raw=sessionStorage.getItem(getNoteDraftKey(editId));return raw?JSON.parse(raw):null;}
   catch(e){return null;}
 }
-function clearNoteDraft(editId=null){try{localStorage.removeItem(getNoteDraftKey(editId));}catch(e){}}
+function clearNoteDraft(editId=null){try{sessionStorage.removeItem(getNoteDraftKey(editId));}catch(e){}}
 function bindNoteDraftAutosave(){
   const body=document.getElementById('mn-body');
   if(!body)return;
@@ -2783,48 +2726,61 @@ async function generateSOAP(){
 // BOOT
 // ══════════════════════════════════════════════════
 // ── Cache helpers ──
-const CACHE_KEY='ot_db_cache';
-const CACHE_TTL=10*60*1000; // 10 minutes
- 
-function saveCache(){
-  try{
-    localStorage.setItem(CACHE_KEY,JSON.stringify({ts:Date.now(),db:DB}));
-  }catch(e){console.warn('Cache save failed',e);}
+// 舊版快取可能包含個案資料，升級後清除，改由登入後向伺服器讀取。
+try{localStorage.removeItem('ot_db_cache');Object.keys(localStorage).filter(k=>k.startsWith('ot_note_draft_')).forEach(k=>localStorage.removeItem(k));}catch(e){}
+function saveCache(){}
+function loadCache(){return false;}
+
+function showLogin(message=''){
+  document.getElementById('pwd-screen').style.display='flex';
+  document.getElementById('app').style.display='none';
+  document.getElementById('loading').style.display='none';
+  document.getElementById('login-error').textContent=message;
+  DB={cases:[],appts:[],goals:[],notes:[],assessments:[],milestones:[],initialAssessments:[],settings:{}};
+  authSession=null;
+  currentCase=null;
+  try{sessionStorage.clear();localStorage.removeItem('ot_db_cache');}catch(e){}
+  document.querySelectorAll('.overlay.open').forEach(el=>el.classList.remove('open'));
+  document.querySelectorAll('.mbody').forEach(el=>el.innerHTML='');
+  lastDeletedNote=null;
+  if(undoNoteTimer)clearTimeout(undoNoteTimer);
+  document.getElementById('google-import-modal')?.remove();
+  document.getElementById('main').innerHTML='';
 }
- 
-function loadCache(){
-  try{
-    const raw=localStorage.getItem(CACHE_KEY);
-    if(!raw)return false;
-    const {ts,db}=JSON.parse(raw);
-    if(Date.now()-ts>CACHE_TTL)return false;
-    DB=db;
-    ['cases','appts','goals','assessments','milestones','initialAssessments'].forEach(k=>{if(Array.isArray(DB[k]))DB[k]=dedupeById(DB[k]);});
-    if(Array.isArray(DB.notes))DB.notes=dedupeExact(DB.notes);
-    normalizeNoteIds();
-    return true;
-  }catch(e){return false;}
+function startLogin(){location.href='/api/auth/start?remember='+(document.getElementById('remember-login').checked?'1':'0');}
+async function apiJSON(url, options={}){
+  const r=await fetch(url,options);const data=await r.json();
+  if(r.status===401)showLogin('登入已到期，請重新登入');
+  if(!r.ok)throw new Error(data.error?.message||data.error||'連線失敗');
+  return data;
 }
- 
-function checkPwd(){
-  const input=document.getElementById('pwd-input').value;
-  const err=document.getElementById('pwd-error');
-  if(input==='1106'){
+async function logout(){
+  try{await apiJSON('/api/auth/logout',{method:'POST'});showLogin();}catch(e){toast(e.message);}
+}
+async function initializeAuth(){
+  const params=new URLSearchParams(location.search);
+  const errors={cancelled:'Google 授權未完成，請重新登入',flow_expired:'登入驗證已失效，請從這個固定網址重新登入',not_allowed:'此帳號未獲授權，請使用管理者允許的帳號',failed:'登入失敗，請重新嘗試'};
+  const authError=params.has('auth_error')?(errors[params.get('auth_error')]||'登入失敗'):'';
+  if(params.has('auth_error'))history.replaceState(null,'',location.pathname);
+  try{
+    const session=await apiJSON('/api/auth/session');
+    if(session.canonicalOrigin){
+      const target=new URL('/',session.canonicalOrigin);
+      if(params.has('auth_error'))target.searchParams.set('auth_error',params.get('auth_error'));
+      if(params.get('calendar_connected')==='1')target.searchParams.set('calendar_connected','1');
+      location.replace(target.toString());
+      return;
+    }
+    authSession=session;
     document.getElementById('pwd-screen').style.display='none';
     document.getElementById('loading').style.display='flex';
-    boot();
-  } else {
-    err.style.display='block';
-    document.getElementById('pwd-input').value='';
-    document.getElementById('pwd-input').focus();
-  }
+    await boot();
+    if(authSession)await maybeAutoCalendarSync();
+    if(params.has('calendar_connected')){history.replaceState(null,'',location.pathname);nav('settings');toast('✅ 已連接 Google 日曆，請選擇要匯入的日曆');}
+    if(authError)toast(authError,5000);
+  }catch(e){showLogin(authError||(e.message==='請先登入'?'':e.message));}
 }
- 
-// Auto-focus password input on load
-window.addEventListener('load',()=>{
-  document.getElementById('pwd-input')?.focus();
-});
- 
+
 async function boot(){
   // Step 1: Show cached data instantly if available
   const hasCached=loadCache();
@@ -2839,7 +2795,6 @@ async function boot(){
   // Step 2: No cache - load fresh
   document.querySelector('#loading p').textContent='連線中…';
   try{
-    await getAccessToken();
     document.querySelector('#loading p').textContent='讀取資料中…';
     await initSheets();
     await loadAll();
@@ -2853,7 +2808,7 @@ async function boot(){
     <div style="text-align:center;padding:30px">
       <div style="font-size:36px;margin-bottom:12px">❌</div>
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">連線失敗</div>
-      <div style="font-size:12px;color:var(--muted);margin-bottom:12px;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px;text-align:left">${msg}</div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:12px;word-break:break-all;background:#f5f5f5;padding:10px;border-radius:8px;text-align:left">${escapeHTML(msg)}</div>
       <button onclick="location.reload()" style="background:var(--sage-d);color:#fff;border:none;border-radius:10px;padding:10px 24px;font-size:14px;cursor:pointer">重新載入</button>
     </div>`;
     console.error(e);
@@ -2862,7 +2817,6 @@ async function boot(){
  
 async function syncInBackground(){
   try{
-    await getAccessToken();
     await loadAll({interactive:false}); // 背景同步：發現異常驟減時只跳提示、不覆蓋畫面
     saveCache();
     render(); // refresh UI with latest data
@@ -2871,7 +2825,8 @@ async function syncInBackground(){
     toast('⚠️ 背景同步失敗，目前顯示的可能是舊資料');
   }
 }
-boot();
+initializeAuth();
 </script>
+<script src="/assets/calendar-ui.js"></script>
 </body>
 </html>
