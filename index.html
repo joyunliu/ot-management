@@ -11,37 +11,7 @@
 <style>
 /* System fonts - no external loading needed */
 </style>
-<script>
-// Web Crypto JWT - works natively on iOS Safari without external libraries
-async function signJWT(header, payload, pemKey) {
-  const b64u = s => btoa(s).replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
-  const b64uEncode = obj => b64u(JSON.stringify(obj));
-  
-  // Parse PEM key
-  const pemContents = pemKey
-    .replace('-----BEGIN PRIVATE KEY-----','')
-    .replace('-----END PRIVATE KEY-----','')
-    .replace(/\s/g,'');
-  const binaryDer = Uint8Array.from(atob(pemContents), c => c.charCodeAt(0));
-  
-  const cryptoKey = await crypto.subtle.importKey(
-    'pkcs8', binaryDer.buffer,
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false, ['sign']
-  );
-  
-  const signingInput = b64uEncode(header) + '.' + b64uEncode(payload);
-  const encoder = new TextEncoder();
-  const signature = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5', cryptoKey, encoder.encode(signingInput)
-  );
-  
-  const b64uSig = btoa(String.fromCharCode(...new Uint8Array(signature)))
-    .replace(/=/g,'').replace(/\+/g,'-').replace(/\//g,'_');
-  
-  return signingInput + '.' + b64uSig;
-}
-</script>
+<script src="shared/domain.js"></script>
 <style>
 :root{
   --bg:#F7F4EF;--card:#fff;--sage:#7BAF8E;--sage-d:#4E8A65;--sage-l:#D4EAD9;
@@ -124,7 +94,7 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 .ib-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px}
 .ib{width:100%;border-radius:3px 3px 0 0;transition:height .4s;min-height:2px}
 .ib-l{font-size:8px;color:var(--muted)}.ib-v{font-size:8px;color:var(--muted);font-weight:600}
-#toast{position:fixed;bottom:calc(var(--bot) + env(safe-area-inset-bottom) + 12px);left:50%;transform:translateX(-50%) translateY(10px);background:var(--navy);color:#fff;padding:9px 18px;border-radius:20px;font-size:13px;font-weight:600;z-index:999;opacity:0;transition:all .25s;pointer-events:none;white-space:nowrap}
+#toast{position:fixed;bottom:calc(var(--bot) + env(safe-area-inset-bottom) + 12px);left:50%;transform:translateX(-50%) translateY(10px);background:var(--navy);color:#fff;padding:9px 18px;border-radius:20px;font-size:13px;font-weight:600;z-index:999;opacity:0;transition:all .25s;pointer-events:none;white-space:normal;max-width:calc(100vw - 32px);width:max-content;overflow-wrap:anywhere}
 #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
 #loading{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:999;gap:12px}
 .sp{width:36px;height:36px;border:3px solid var(--sage-l);border-top-color:var(--sage-d);border-radius:50%;animation:spin .8s linear infinite}
@@ -172,10 +142,13 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 <div id="pwd-screen" style="position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:9999;flex-direction:column;gap:16px">
   <div style="font-family:Georgia,serif;font-size:24px;color:var(--navy);font-weight:700">🌿 OT 個案管理</div>
   <div style="background:var(--card);border-radius:16px;padding:28px 32px;border:1px solid var(--border);width:280px;text-align:center">
-    <div style="font-size:14px;color:var(--muted);margin-bottom:16px">請輸入密碼</div>
-    <input id="pwd-input" type="password" placeholder="••••" style="width:100%;padding:12px;border-radius:10px;border:1px solid var(--border);font-size:20px;text-align:center;letter-spacing:8px;outline:none;font-family:inherit;margin-bottom:12px" onkeydown="if(event.key==='Enter')checkPwd()">
-    <div id="pwd-error" style="color:var(--red);font-size:12px;margin-bottom:8px;display:none">密碼錯誤，請再試一次</div>
-    <button onclick="checkPwd()" style="width:100%;padding:12px;background:var(--sage-d);color:#fff;border:none;border-radius:10px;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit">進入</button>
+    <label for="login-email">授權 Email</label>
+    <input class="fi" id="login-email" type="email" autocomplete="email" placeholder="Email" style="margin:8px 0">
+    <button class="btn btn-border btn-full" id="send-code" onclick="sendCode()">寄送／重新寄送驗證碼</button>
+    <label for="login-code" style="display:block;margin-top:12px">六位數驗證碼（5 分鐘有效）</label>
+    <input class="fi" id="login-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" onkeydown="if(event.key==='Enter')verifyCode()" style="margin:8px 0">
+    <div id="pwd-error" role="alert" style="color:var(--red);font-size:12px;margin:8px 0;display:none"></div>
+    <button class="btn btn-sage btn-full" onclick="verifyCode()">登入</button>
   </div>
 </div>
 <div id="loading" style="display:none"><div class="sp"></div><p style="font-size:14px;color:var(--muted)">載入中…</p></div>
@@ -207,40 +180,7 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 // ══════════════════════════════════════════════════
 // CONFIG
 // ══════════════════════════════════════════════════
-const SHEET_ID='10PwkygvatxXnJPMTGHGi0OxQqhhZuO1PiV0eK296OLY';
-const BACKUP_API_URL='https://script.google.com/macros/s/AKfycbwQ7bqA7qRqBhEeC00nm7IQWid7inaqMVbh4wPQnanu1LBtwYy_dvQSMwai6ywMlkyu/exec';
-const TRASH_SHEET_NAME='刪除備份';
-const SA_EMAIL='ot-manager@ot-management-494211.iam.gserviceaccount.com';
-const SA_KEY=`-----BEGIN PRIVATE KEY-----
-MIIEvAIBADANBgkqhkiG9w0BAQEFAASCBKYwggSiAgEAAoIBAQCumfY50kwS+6ql
-Uu/td3HJwAItEi5Cr7LozIZvIEogrbqC48fzkbVgozAJ6aQw8fhWHUxKUA5vLm7o
-w7lSLiuq7qHaGVK7THb4hlq6EyU3Ve/vuASiYCabNJZzK9GqZKZKsHfHBU3QaU0O
-uBw6JJsVfU85JrZK5UUdFkUuMnuWzGww8N2OyKBIgIQNioTXVkOvhOYM2ww/mgYT
-L1qdIeObgU20vWN2RLiDrvSqdxKcynPO8uPqN8qdvRUGP5mKUrAdQUdlRk42pIlm
-5qBFBYh3D6l63pc5feSjyHmB0h0cuuqOqhfO5vBSvh2VakMsxA6O6kx9SjfT+0YF
-+ct3/eIVAgMBAAECggEABTCfF+bNnpaiL6hbtXzcFV5lyI+wCTweQg4kSws6naaN
-8vddplQoM0w4FxW9rO759Ggjo3JzDDB+spOj/4XPHZVazitIoR5VS5VfMh7ad7IQ
-MzMbcvUozwSJs7iZ32n+/Gmq7pZHuU0/MZPc7CIe680nmYzYrp8kH9V3FUS1Lw06
-pShLo6qlYK5JTrJ25xN9I5hZGtS+IRzWTkimp8OygY3wvkrasclFjo7beK/il97o
-OYDZWVu1FVsX6SUuCSV/GKp+Jf+db2TnPKIC7/T6WVcQrr7/cvxfiqnDaEEwxrsA
-G2/X6KPgCv10pRsqCofJr3QVTrHDNjkReiIEt5iVQQKBgQDX1bnK7jQtX/+36u2t
-b404tjsPGksLg5Hl7phg+/8U2wEKw8zpdtlfJuBIV8/pnewGPR6vc+NN2Wxp6TI+
-HcOtIvXFFsz4O05u4VbFuCj1vPI5SuC/eIYrv0OOTNU+t1abhVsSTxFQu4+9H0Pm
-NBynUYpJgXNKdvz2TaRim/QL1QKBgQDPF+SrngM+iwHVdg6tqcTmvsWPESz0hoZL
-D1AhrPgq9u0mpm2hQI8RcvzwoDFPpmvFNuhMOIgxbq69EpfItDvftGd1cTsnNeVM
-/9yx8OlHsbIzrTl/oUtI0YeBRAI05W5YAcqwTmEOKOs7qgmJuZCo/K8v1N9y1CRc
-t3k05ZDdQQKBgFLLVb4WqkVNshanNA134UCEBxvABlGgYvNFF4b8o9koObobahuU
-z8XEb/zQUp1XSxcJkx/S4LsYUJJANlnFqS5dXtH/8Ri4B1pZbqPiBTRfCrwXkSdh
-4HYfpJaNuq+YPMzj1w+q7QV/LaBqwe0oyGUWzmlsEwHZqygAmLKLCI8RAoGAFJMM
-Hdy598m5qeprtOcr77y+ReNv8u82gliIHoBfu20CzJc2RxHx5MrmxEU2APLIvDQj
-SgdHyJl1dMVXHRKC7EuxB6LzPIcHO+ojk+4aTwwhZy7rinmM0DQ44SfPjE/K8aVj
-7LYswEpibHANOIieDZvlD7x3YqIe5rM3sICqLsECgYAEVYxX2BUTQkGHQ08HqtWD
-bdavsI7i4RVlN+SsxSTkR0S71DfzEdYlDPBqCERb+XRSmguBCBPsA8cDBb3p8Es8
-nPLZXtPPLP3yG2YOEuHHMlYTgWWFg99J3g22Jh8SpjXrZSWq47Qf7ctnLl+KCoa2
-/UZy5Wi9xg8aaHupJ39xWQ==
------END PRIVATE KEY-----`;
- 
-// ══════════════════════════════════════════════════
+let tableVersions={};
 // CONSTANTS
 // ══════════════════════════════════════════════════
 const COLORS=['#7BAF8E','#E8A87C','#9B8EC4','#D4A843','#5B78C9','#E07070','#5BA4A4','#C47A8E'];
@@ -351,15 +291,16 @@ function isSuspiciousDrop(key,newLen){
   if(newLen===0)return true;
   return newLen < prev*0.5;
 }
-let calYear=new Date().getFullYear(), calMonth=new Date().getMonth(), calSel=null;
-let incomeYear=new Date().getFullYear(), incomeMonth=new Date().getMonth();
-let accessToken=null, tokenExpiry=0;
+const taipeiDate=OT.parseDate(OT.today());
+let calYear=taipeiDate.y, calMonth=taipeiDate.m-1, calSel=null;
+let incomeYear=taipeiDate.y, incomeMonth=taipeiDate.m-1;
+
 let soapActiveTab='S';
 let lastDeletedNote = null;
 let undoNoteTimer = null;
 let showArchivedAppts = false;
-let caseStatusFilter = 'all';
-let caseSortMode = 'statusStroke';
+let caseStatusFilter = 'active';
+let caseSortMode = 'ageAsc';
 const AGE_GROUP_ORDER=['0-6m','6-12m','1-1.5y','1.5-2y','2-2.5y','2.5-3y','3-4y','4-5y','5-6y','6y+'];
  
 
@@ -421,120 +362,23 @@ async function undoDeleteNote(){
 // ══════════════════════════════════════════════════
 // JWT AUTH
 // ══════════════════════════════════════════════════
-async function getAccessToken(){
-  if(accessToken&&Date.now()<tokenExpiry)return accessToken;
-  const now=Math.floor(Date.now()/1000);
-  const header={alg:'RS256',typ:'JWT'};
-  const payload={iss:SA_EMAIL,scope:'https://www.googleapis.com/auth/spreadsheets',aud:'https://oauth2.googleapis.com/token',exp:now+3600,iat:now};
-  const jwt=await signJWT(header,payload,SA_KEY);
-  const res=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:`grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${jwt}`});
-  const d=await res.json();
-  if(!d.access_token)throw new Error('Token error: '+JSON.stringify(d));
-  accessToken=d.access_token;tokenExpiry=Date.now()+3500*1000;return accessToken;
-}
- 
-// ══════════════════════════════════════════════════
-// SHEETS API
-// ══════════════════════════════════════════════════
-// 所有 Sheets 呼叫都會檢查回應狀態；遇到 429 / 5xx / 網路錯誤會自動重試，仍失敗就丟出錯誤（不再靜默失敗）
-async function sheetFetch(url,opts={},label='sheet'){
-  let lastErr;
-  for(let attempt=0;attempt<3;attempt++){
-    try{
-      const t=await getAccessToken();
-      const r=await fetch(url,{...opts,headers:{...(opts.headers||{}),Authorization:`Bearer ${t}`}});
-      if(r.ok)return r;
-      if(r.status===401){accessToken=null;tokenExpiry=0;}
-      if(r.status===401||r.status===429||r.status>=500){
-        lastErr=new Error(`${label} failed ${r.status}`);
-      }else{
-        let msg='';try{msg=(await r.json())?.error?.message||'';}catch(e){}
-        throw new Error(`${label} failed ${r.status} ${msg}`);
-      }
-    }catch(e){
-      if(e&&/failed (4\d\d)/.test(e.message)&&!/failed (401|429)/.test(e.message))throw e;
-      lastErr=e;
-    }
-    await new Promise(res=>setTimeout(res,600*(attempt+1)));
-  }
-  throw lastErr||new Error(label+' failed');
-}
-const SHEETS_BASE=()=>`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}`;
-async function sheetGet(range){const r=await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}`,{},'get');return(await r.json()).values||[];}
-async function sheetSet(range,values){await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}?valueInputOption=RAW`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({range,majorDimension:'ROWS',values})},'set');}
-async function sheetAppend(range,values){await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({range,majorDimension:'ROWS',values})},'append');}
-async function sheetClear(range){await sheetFetch(`${SHEETS_BASE()}/values/${encodeURIComponent(range)}:clear`,{method:'POST'},'clear');}
-async function sheetBatchUpdate(requests){await sheetFetch(`${SHEETS_BASE()}:batchUpdate`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({requests})},'batchUpdate');}
-async function ensureTrashSheet(){
-  const t=await getAccessToken();
-  const res=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=sheets.properties.title`,{headers:{Authorization:`Bearer ${t}`}});
+async function api(action,body={}){
+  const res=await fetch('/api/bridge',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,...body})});
   const data=await res.json();
-  const titles=(data.sheets||[]).map(s=>s.properties.title);
-  if(!titles.includes(TRASH_SHEET_NAME)){
-    await sheetBatchUpdate([{addSheet:{properties:{title:TRASH_SHEET_NAME}}}]);
-    await sheetAppend(`${TRASH_SHEET_NAME}!A1`, [[
-      '刪除時間','類型','紀錄ID','個案ID','個案姓名','日期','治療師','治療目標','活動摘要','活動JSON','家長聯絡','原始JSON'
-    ]]);
-  }
+  if(!res.ok){if(res.status===401)showLogin();throw new Error(data.error||'操作失敗');}
+  return data;
 }
-async function backupDeletedNoteToTrash(note){
-  if(!note)return;
-  try{
-    await ensureTrashSheet();
-    const records=parseActivityRecords(note);
-    const activitiesSummary=records.map((r,i)=>`${i+1}. ${r.activity||'未命名活動'}`).join('；') || note.activities || '';
-    const row=[
-      new Date().toLocaleString('zh-TW'),
-      '治療紀錄',
-      note.id||'',
-      note.caseId||'',
-      caseName(note.caseId)||'',
-      note.date||'',
-      note.therapist||'',
-      note.soapS||'',
-      activitiesSummary,
-      JSON.stringify(records),
-      note.parentNote||'',
-      JSON.stringify(note)
-    ];
-    await sheetAppend(`${TRASH_SHEET_NAME}!A2`, [row]);
-  }catch(e){
-    console.warn('Trash backup failed',e);
-    try{
-      await fetch(BACKUP_API_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({type:'deleted_note_backup',note,deletedAt:new Date().toISOString()})});
-    }catch(err){console.warn('Backup API failed',err);}
-  }
-}
- 
-async function initSheets(){
-  // Just verify connection works - sheets should already be created manually
-  const t=await getAccessToken();
-  const res=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=sheets.properties.title`,{headers:{Authorization:`Bearer ${t}`}});
-  const data=await res.json();
-  if(!data.sheets) throw new Error('Cannot access spreadsheet. Check permissions.');
-  const existingSheets=data.sheets.map(s=>s.properties.title);
-  const required=['個案','預約','目標','紀錄','評估','里程碑','設定','初評報告'];
-  const missing=required.filter(s=>!existingSheets.includes(s));
-  if(missing.length>0){
-    throw new Error(`請在 Google Sheet 中建立以下工作表：${missing.join('、')}`);
-  }
-}
- 
-// ══════════════════════════════════════════════════
-// LOAD / SAVE
-// ══════════════════════════════════════════════════
+async function initSheets(){await api('session');}
+async function backupDeletedNoteToTrash(note){await api('backupNote',{note});}
+
 async function loadAll(opts={}){
   const interactive = opts.interactive!==false; // true = 手動同步/初次載入, false = 背景自動同步
-  const t=await getAccessToken();
-  const ranges=['個案!A2:N999','預約!A2:M999','目標!A2:G999','紀錄!A2:K999','評估!A2:I999','里程碑!A2:J999','設定!A2:B99','初評報告!A2:C999'];
-  const url=`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values:batchGet?`+ranges.map(r=>'ranges='+encodeURIComponent(r)).join('&');
-  const res=await fetch(url,{headers:{Authorization:`Bearer ${t}`}});
-  const json=await res.json();
-  if(!json.valueRanges) throw new Error('batchGet failed: '+(json.error?.message||JSON.stringify(json)));
-  const [cases,appts,goals,notes,assessments,milestones,settings,initialAssessments]=json.valueRanges.map(r=>r.values||[]);
+  const result=await api('load');
+  tableVersions=result.versions;
+  const {cases,appts,goals,notes,assessments,milestones,settings,initialAssessments}=result.tables;
   const newData={
     cases:cases.map(r=>({id:r[0],name:r[1]||'',dob:r[2]||'',gender:r[3]||'',diagnosis:r[4]||'',diagOther:r[5]||'',guardian:r[6]||'',phone:r[7]||'',sessions:+r[8]||0,status:r[9]||'active',color:r[10]||COLORS[0],note:r[11]||'',enrolled:r[12]||'',deferred:r[13]||''})),
-    appts:appts.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',time:r[3]||'',duration:+r[4]||50,fee:+r[5]||0,note:r[6]||'',status:r[7]||'upcoming',type:r[8]||'individual',groupSize:+r[9]||1,timeSlot:r[10]||'weekday'})),
+    appts:appts.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',time:r[3]||'',duration:+r[4]||50,fee:+r[5]||0,note:r[6]||'',status:r[7]||'upcoming',type:r[8]||'individual',groupSize:+r[9]||1,timeSlot:r[10]||'weekday',recurring:r[11]||'once',recurringId:r[12]||''})),
     goals:goals.map(r=>({id:r[0],caseId:r[1],area:r[2]||'',goal:r[3]||'',target:r[4]||'',progress:+r[5]||0,status:r[6]||'active'})),
     notes:notes.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',attendance:r[3]||'present',soapS:r[4]||'',soapO:r[5]||'',soapA:r[6]||'',soapP:r[7]||'',activities:r[8]||'',parentNote:r[9]||'',therapist:r[10]||''})),
     assessments:assessments.map(r=>({id:r[0],caseId:r[1],tool:r[2]||'',date:r[3]||'',scores:r[4]||'',percentiles:r[5]||'',subtestResults:r[6]||'',notes:r[7]||'',recommendations:r[8]||''})),
@@ -582,13 +426,8 @@ async function loadAll(opts={}){
   if(!DB.settings.fee_group_day)         DB.settings.fee_group_day='900';
   if(!DB.settings.fee_group_ew)          DB.settings.fee_group_ew='1100';
   updateSyncedCounts();
-  // 若雲端發現重複資料，把已去重的資料寫回雲端（自動清理一次）
-  if(dupFound.length){
-    const keyMap={cases:'cases',appts:'appts',goals:'goals',notes:'notes',assessments:'assess',milestones:'milestones',initialAssessments:'initial'};
-    dupFound.forEach(k=>{
-      saveAll(keyMap[k])().then(()=>toast(`🧹 已自動清除「${LABELS[k]}」的重複資料`)).catch(e=>console.warn('Dedupe save failed',e));
-    });
-  }
+  // Read-side de-duplication is display-only. Never rewrite or delete source rows automatically.
+
 }
  
 // 依 id 去重（保留第一筆；沒有 id 的資料不處理）
@@ -619,19 +458,17 @@ function queuedSave(key,fn){
 // 以「覆寫」取代「先清空再附加」：先把完整資料寫到 A2 起的範圍，再只清除多出來的尾端列。
 // 任何一步失敗都不會造成資料重複（最壞情況是保留舊資料）。
 async function writeSheetRows(sheet,lastCol,rows){
-  if(rows.length){
-    await sheetSet(`${sheet}!A2:${lastCol}${rows.length+1}`,rows);
-    if(rows.length+2<=999)await sheetClear(`${sheet}!A${rows.length+2}:${lastCol}999`);
-  }else{
-    await sheetClear(`${sheet}!A2:${lastCol}999`);
-  }
+ const keys={'個案':'cases','預約':'appts','目標':'goals','紀錄':'notes','評估':'assessments','里程碑':'milestones','設定':'settings','初評報告':'initialAssessments'};
+ const key=keys[sheet];
+ const result=await api('save',{table:key,revision:tableVersions[key],rows,allowConflicts:document.getElementById('af-edit-allow-conflicts')?.checked===true});
+ tableVersions[key]=result.revision;
 }
 async function saveTable(key,sheet,lastCol,label,arr,mapRow,syncKey){
-  return queuedSave(key,async()=>{
-    if(syncKey&&!(await guardWipe(syncKey,label,arr))){toast(`⚠️ 已取消儲存「${label}」，避免覆蓋雲端資料`);return;}
-    await writeSheetRows(sheet,lastCol,arr.map(mapRow));
-    if(syncKey)syncedCounts[syncKey]=arr.length;
-  });
+ return queuedSave(key,async()=>{
+  if(syncKey&&!(await guardWipe(syncKey,label,arr)))throw new Error('已取消儲存，請先同步資料');
+  await writeSheetRows(sheet,lastCol,arr.map(mapRow));
+  if(syncKey)syncedCounts[syncKey]=arr.length;
+ });
 }
 const saveAll = (key) => ({
   cases:  async()=>{await saveTable('cases','個案','N','個案',DB.cases,c=>[c.id,c.name,c.dob,c.gender||'',c.diagnosis,c.diagOther||'',c.guardian,c.phone,c.sessions,c.status,c.color,c.note,c.enrolled||'',c.deferred||''],'cases');saveCache();},
@@ -644,7 +481,7 @@ const saveAll = (key) => ({
   initial:async()=>{await saveTable('initial','初評報告','C','初評報告',DB.initialAssessments,a=>[a.id,a.caseId,a.data],'initialAssessments');}
 })[key];
  
-function newId(){return Date.now().toString(36)+Math.random().toString(36).slice(2,5);}
+function newId(){return crypto.randomUUID();}
  
 function dangerConfirmDialog(msg, onConfirm, onCancel){
   const overlay = document.createElement('div');
@@ -701,17 +538,17 @@ function navToCase(caseId){
   render();
 }
 function toggleDiagOther(){const sel=document.getElementById('cf-diag-sel')?.value;const w=document.getElementById('cf-diag-other-wrap');if(w)w.style.display=sel==='其他（自行輸入）'?'block':'none';}
-function typeLabel(type,groupSize){return type==='group'?`👥團體${groupSize}人`:type==='assess_init'?'🔬初評':type==='assess_follow'?'🔬追蹤評估':'👤個別';}
+function typeLabel(type,groupSize){return type==='group'?`👥團體${groupSize}人`:(type==='assess_init'||type==='assess_follow')?'🔬評估':'👤個別';}
 function toast(msg,dur=2200){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');setTimeout(()=>t.classList.remove('show'),dur);}
-function age(dob){if(!dob)return'–';const d=new Date(dob),n=new Date();let y=n.getFullYear()-d.getFullYear(),m=n.getMonth()-d.getMonth();if(n.getDate()<d.getDate())m--;if(m<0){y--;m+=12;}return y+'歲'+m+'個月';}
-function ageMonths(dob){if(!dob)return 0;const d=new Date(dob),n=new Date();return(n.getFullYear()-d.getFullYear())*12+(n.getMonth()-d.getMonth());}
+function age(dob){return OT.age(dob);}
+function ageMonths(dob){return OT.ageParts(dob)?.totalMonths??null;}
 
 // 就學階段（以台灣學年制：8/1 起算新學年，9/1 前滿 N 足歲為入學年齡）
 function schoolStageLabel(dob,deferred){
   if(!dob)return'';
   const m=String(dob).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);if(!m)return'';
-  const by=+m[1],bm=+m[2],bd=+m[3],now=new Date();
-  const sy=now.getMonth()>=7?now.getFullYear():now.getFullYear()-1; // 目前學年度起始年
+  const by=+m[1],bm=+m[2],bd=+m[3],now=OT.parseDate(OT.today());
+  const sy=now.m>=8?now.y:now.y-1; // 目前學年度起始年
   let a=sy-by;if(bm>9||(bm===9&&bd>1))a--;            // 學年 9/1 當天的足歲
   if(a<2)return'未達入學年齡';
   if(deferred)a=Math.max(a-1,2);                       // 緩讀：延後一年
@@ -756,25 +593,16 @@ function getCaseList(){
   }else if(caseSortMode==='created'){
     list.sort((a,b)=>String(a.id||'').localeCompare(String(b.id||'')));
   }else if(caseSortMode==='ageAsc'){
-    list.sort((a,b)=>ageMonths(a.dob)-ageMonths(b.dob)||strokeCompare(a.name,b.name));
+    list.sort((a,b)=>OT.compareDob(a.dob,b.dob)||strokeCompare(a.name,b.name));
   }else if(caseSortMode==='ageDesc'){
-    list.sort((a,b)=>ageMonths(b.dob)-ageMonths(a.dob)||strokeCompare(a.name,b.name));
+    list.sort((a,b)=>OT.compareDob(a.dob,b.dob,true)||strokeCompare(a.name,b.name));
   }else{
     list.sort((a,b)=>statusRank(a.status)-statusRank(b.status)||strokeCompare(a.name,b.name));
   }
   return list;
 }
 function setCaseStatusFilter(status){caseStatusFilter=status;filterCases();}
-function getWeekRangeMondaySunday(base=new Date()){
-  const d=new Date(base);d.setHours(0,0,0,0);
-  const day=d.getDay();
-  const diffToMon=(day+6)%7;
-  const start=new Date(d);start.setDate(d.getDate()-diffToMon);
-  const end=new Date(start);end.setDate(start.getDate()+6);
-  const toISO=x=>`${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
-  const label=x=>`${x.getMonth()+1}/${x.getDate()}`;
-  return {start,end,startISO:toISO(start),endISO:toISO(end),label:`${label(start)}–${label(end)}`};
-}
+function getWeekRangeMondaySunday(base=new Date()){return OT.weekRange(base);}
 function daysInMonth(y,m){return new Date(y,m+1,0).getDate();}
 function firstDay(y,m){return new Date(y,m,1).getDay();}
  
@@ -788,6 +616,7 @@ async function syncAll(){
  
 function getAgeGroup(dob){
   const m=ageMonths(dob);
+  if(m===null)return '';
   if(m<6)return'0-6m';if(m<12)return'6-12m';if(m<18)return'1-1.5y';
   if(m<24)return'1.5-2y';if(m<30)return'2-2.5y';if(m<36)return'2.5-3y';
   if(m<48)return'3-4y';if(m<60)return'4-5y';if(m<72)return'5-6y';return'6y+';
@@ -823,6 +652,7 @@ function calcFee(type,groupSize,timeSlot){
 // NAV
 // ══════════════════════════════════════════════════
 function nav(page){
+  if(page==='cases'){caseStatusFilter='active';caseSortMode='ageAsc';}
   currentNav=page;currentCase=null;showArchivedAppts=false;
   document.querySelectorAll('.bn').forEach(b=>b.classList.remove('active'));
   document.getElementById('bn-'+page)?.classList.add('active');
@@ -844,8 +674,8 @@ function render(){
 // DASHBOARD
 // ══════════════════════════════════════════════════
 function renderDashboard(){
-  const now=new Date(),mn=now.getMonth(),yr=now.getFullYear();
-  const mA=DB.appts.filter(a=>{const d=new Date(a.date);return d.getMonth()===mn&&d.getFullYear()===yr;});
+  const now=new Date(),month=OT.today().slice(0,7);
+  const mA=OT.uniqueAppointments(DB.appts).filter(a=>a.date.slice(0,7)===month);
   const done=mA.filter(a=>a.status==='done');
   const dInc=done.reduce((s,a)=>s+a.fee,0);
   const uInc=mA.filter(a=>a.status==='upcoming').reduce((s,a)=>s+a.fee,0);
@@ -855,12 +685,10 @@ function renderDashboard(){
   const upcoming=DB.appts.filter(a=>a.status==='upcoming').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(0,4);
   return`
   <div class="ptitle">今日總覽 ✨</div>
-  <div class="psub">${now.toLocaleDateString('zh-TW',{year:'numeric',month:'long',day:'numeric',weekday:'long'})}</div>
+  <div class="psub">${now.toLocaleDateString('zh-TW',{year:'numeric',month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Taipei'})}</div>
   <div class="stat-grid">
-    <div class="stat" style="background:var(--sage-l)"><div class="stat-ic">👧</div><div class="stat-v" style="color:var(--sage-d)">${active.length}<span style="font-size:13px;font-weight:400;margin-left:2px">位</span></div><div class="stat-l">活躍個案</div></div>
-    <div class="stat" style="background:#EBF0FC"><div class="stat-ic">📅</div><div class="stat-v" style="color:#5B78C9">${mA.length}<span style="font-size:13px;font-weight:400;margin-left:2px">次</span></div><div class="stat-l">本月預約</div></div>
+    <div class="stat" style="background:var(--sage-l)"><div class="stat-ic">👧</div><div class="stat-v" style="color:var(--sage-d)">${active.length}<span style="font-size:13px;font-weight:400;margin-left:2px">位</span></div><div class="stat-l">目前治療中個案數</div></div>
     <div class="stat" style="background:var(--gold-l)"><div class="stat-ic">💰</div><div class="stat-v" style="color:var(--gold);font-size:17px">$${dInc.toLocaleString()}</div><div class="stat-l">本月已收</div></div>
-    <div class="stat" style="background:var(--lav-l)"><div class="stat-ic">🎯</div><div class="stat-v" style="color:var(--lav)">${avgP}<span style="font-size:13px;font-weight:400;margin-left:2px">%</span></div><div class="stat-l">目標平均進度</div></div>
   </div>
   <div class="card">
     <div class="stitle">📌 近期預約</div>
@@ -885,25 +713,10 @@ function renderDashboard(){
       <div style="font-size:11px;color:var(--muted)">預計收入（未完成）</div>
       <div style="font-family:var(--fh);font-size:17px;color:var(--gold)">$${uInc.toLocaleString()}</div>
     </div>
+    <div class="frow" style="margin:12px 0"><div>本月抽成<br><strong>$${OT.commission(dInc,month,DB.settings).toLocaleString()}</strong></div><div>本月預計抽成<br><strong>$${OT.commission(uInc,month,DB.settings).toLocaleString()}</strong></div></div>
     <div style="font-size:11px;color:var(--muted)">本月 ${mA.length} 次 · 已完成 ${done.length} 次</div>
   </div>
-  ${active.length?`<div class="card"><div class="stitle">🎯 目標達成率</div>${active.map(c=>{
-    const cGoals=DB.goals.filter(g=>g.caseId===c.id);
-    const total=cGoals.length;
-    const done=cGoals.filter(g=>g.status==='done').length;
-    const avgP=total?Math.round(cGoals.reduce((s,g)=>s+g.progress,0)/total):0;
-    const pct=total?Math.round(done/total*100):0;
-    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--border);cursor:pointer" onclick="navToCase('${c.id}')">
-      <div class="av" style="width:32px;height:32px;background:${c.color};font-size:13px;flex-shrink:0">${c.name[0]||'?'}</div>
-      <div style="flex:1">
-        <div style="display:flex;justify-content:space-between;margin-bottom:4px">
-          <span style="font-size:13px;font-weight:600;color:var(--navy)">${c.name}</span>
-          <span style="font-size:12px;color:var(--muted)">${done}/${total} 達成 · 平均${avgP}%</span>
-        </div>
-        <div class="prog"><div class="prog-bar" style="width:${avgP}%;background:${c.color}"></div></div>
-      </div>
-      <span style="font-size:11px;color:var(--sage-d);font-weight:700">›</span>
-    </div>`;}).join('')}</div>`:''}`;
+  `;
 }
  
 // ══════════════════════════════════════════════════
@@ -972,7 +785,7 @@ function renderCaseDetail(){
  
   if(currentCaseTab==='info'){
     body=`<div class="card info-grid">
-      ${[['姓名',c.name],['性別',c.gender==='male'?'男':c.gender==='female'?'女':'–'],['診斷',c.diagOther||c.diagnosis||'–'],['生日',c.dob||'–'],['年齡',age(c.dob)],['月齡',`${ageMonths(c.dob)} 個月`],['就學階段',schoolTag(c)],['家長',c.guardian||'–'],['電話',c.phone||'–'],['累計次數',`${c.sessions} 次`],['狀態',c.status==='active'?'治療中':c.status==='pending'?'待初評':'暫停'],['備註',c.note||'–']].map(([k,v])=>`<div><div class="ik">${k}</div><div class="iv">${v}</div></div>`).join('')}
+      ${[['姓名',c.name],['性別',c.gender==='male'?'男':c.gender==='female'?'女':'–'],['診斷',c.diagOther||c.diagnosis||'–'],['生日',c.dob||'–'],['年齡',age(c.dob)],['月齡',`${ageMonths(c.dob)??'未設定'} 個月`],['就學階段',schoolTag(c)],['家長',c.guardian||'–'],['電話',c.phone||'–'],['累計次數',`${c.sessions} 次`],['狀態',c.status==='active'?'治療中':c.status==='pending'?'待初評':'暫停'],['備註',c.note||'–']].map(([k,v])=>`<div><div class="ik">${k}</div><div class="iv">${v}</div></div>`).join('')}
     </div>
     <div class="btn-row">
       <button class="btn btn-border" onclick="openCaseModal('${c.id}')">✏️ 編輯</button>
@@ -1060,7 +873,7 @@ function renderCaseDetail(){
     body = renderInitialAssessForm(c, iaData);
   } else if(currentCaseTab==='milestone'){
     body=`<div class="btn-row"><button class="btn btn-gold btn-sm" onclick="openMilestoneModal()">+ 新增里程碑紀錄</button></div>
-    ${cM.length===0?`<div class="empty"><div class="ei">🌱</div>尚無里程碑紀錄<br><span style="font-size:11px">目前年齡：${age(c.dob)}歲（${ageMonths(c.dob)}個月）</span></div>`:cM.map(m=>{
+    ${cM.length===0?`<div class="empty"><div class="ei">🌱</div>尚無里程碑紀錄<br><span style="font-size:11px">目前年齡：${age(c.dob)}（${ageMonths(c.dob)??'未設定'} 個月）</span></div>`:cM.map(m=>{
       const ag=MILESTONES[m.ageGroup]||{};
       const parse=s=>{try{return JSON.parse(s||'{}');}catch(e){return{};}};
       const g=parse(m.gross),f=parse(m.fine),cog=parse(m.cognitive),soc=parse(m.social),sc=parse(m.selfcare);
@@ -1141,19 +954,26 @@ function renderCalendar(){
     selDetail=`<div class="card" style="margin-top:12px">
       <div class="stitle">📋 ${calMonth+1}月${calSel}日</div>
       ${dA.length===0?'<div style="color:var(--muted);font-size:13px">當天沒有預約</div>':dA.sort((a,b)=>a.time.localeCompare(b.time)).map(a=>`
-      <div class="card-row" style="cursor:pointer" onclick="navToCase('${a.caseId}')">
+      <div class="card-row" data-calendar-appt="${a.id}" style="flex-wrap:wrap;row-gap:8px">
+      <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer" onclick="navToCase('${a.caseId}')">
         <div class="av" style="width:32px;height:32px;background:${caseColor(a.caseId)};font-size:12px">${caseName(a.caseId)[0]||'?'}</div>
         <div style="flex:1"><div style="font-weight:600;font-size:13px">${caseName(a.caseId)} · ${a.time}</div>
         <div style="font-size:11px;color:var(--muted)">${typeLabel(a.type,a.groupSize)} · ${a.note||'–'}</div></div>
         <div style="text-align:right"><div style="font-weight:700;color:var(--sage-d);font-size:13px">$${a.fee}</div>
         <span class="tag" style="font-size:10px;background:${a.status==='done'?'var(--sage-l)':'var(--peach-l)'};color:${a.status==='done'?'var(--sage-d)':'var(--peach)'}">${a.status==='done'?'已完成':'預約中'}</span></div>
+      </div>
+      <div style="display:flex;gap:6px;width:100%;justify-content:flex-end;flex-wrap:wrap">
+        <button class="btn btn-sage btn-sm" onclick="toggleApptStatus('${a.id}')">${a.status==='done'?'↩ 改為預約中':'✅ 完成'}</button>
+        <button class="btn btn-border btn-sm" onclick="openEditApptModal('${a.id}')">✏️ 編輯</button>
+        <button class="btn btn-red btn-sm" onclick="deleteAppt('${a.id}')">🗑 刪除</button>
+      </div>
       </div>`).join('')}
     </div>`;
   }
   return`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
     <div class="ptitle" style="margin-bottom:0">行事曆</div>
-    <button class="btn btn-peach btn-sm" onclick="openApptModal()">+ 新增預約</button>
+    <button class="btn btn-peach btn-sm" onclick="openApptModal('','${calSel?fmt(calSel):OT.today()}')">+ 新增預約</button>
   </div>
   <div class="card">
     <div class="cal-hd">
@@ -1169,20 +989,21 @@ function renderCalendar(){
 // INCOME
 // ══════════════════════════════════════════════════
 function renderIncome(){
-  const mA=DB.appts.filter(a=>{const d=new Date(a.date);return d.getFullYear()===incomeYear&&d.getMonth()===incomeMonth;});
+  const month=`${incomeYear}-${String(incomeMonth+1).padStart(2,'0')}`;
+  const mA=OT.uniqueAppointments(DB.appts).filter(a=>a.date.slice(0,7)===month);
   const done=mA.filter(a=>a.status==='done');
   const indDone=done.filter(a=>a.type==='individual');
   const grpDone=done.filter(a=>a.type==='group');
   const totalDone=done.reduce((s,a)=>s+a.fee,0);
   const totalUp=mA.filter(a=>a.status==='upcoming').reduce((s,a)=>s+a.fee,0);
   const week=getWeekRangeMondaySunday(new Date());
-  const weekA=DB.appts.filter(a=>a.date>=week.startISO&&a.date<=week.endISO);
+  const weekA=OT.uniqueAppointments(DB.appts).filter(a=>a.date>=week.startISO&&a.date<=week.endISO);
   const weekDone=weekA.filter(a=>a.status==='done');
   const weekUpcoming=weekA.filter(a=>a.status==='upcoming');
   const weekIncome=weekDone.reduce((s,a)=>s+a.fee,0);
   const weekExpected=weekUpcoming.reduce((s,a)=>s+a.fee,0);
   const weeklyCommission=Math.round(weekIncome*(+DB.settings.commissionRate||60)/100);
-  const monthly=Array.from({length:12},(_,m)=>{const ma=DB.appts.filter(a=>{const d=new Date(a.date);return d.getFullYear()===incomeYear&&d.getMonth()===m&&a.status==='done';});return ma.reduce((s,a)=>s+a.fee,0);});
+  const monthly=Array.from({length:12},(_,m)=>{const ma=OT.uniqueAppointments(DB.appts).filter(a=>a.date.slice(0,7)===`${incomeYear}-${String(m+1).padStart(2,'0')}`&&a.status==='done');return ma.reduce((s,a)=>s+a.fee,0);});
   const maxM=Math.max(...monthly,1);
   const byCase=DB.cases.map(c=>{const ca=done.filter(a=>a.caseId===c.id);return{...c,count:ca.length,income:ca.reduce((s,a)=>s+a.fee,0)};}).filter(c=>c.income>0).sort((a,b)=>b.income-a.income);
   const opts=Array.from({length:12},(_,m)=>`<option value="${incomeYear}-${m}"${incomeMonth===m?' selected':''}>${incomeYear}年 ${MONTHS[m]}</option>`).join('');
@@ -1190,12 +1011,6 @@ function renderIncome(){
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
     <div class="ptitle" style="margin-bottom:0">收入管理</div>
     <select class="fsel" style="width:auto;font-size:12px;padding:7px 10px" onchange="const[y,m]=this.value.split('-');incomeYear=+y;incomeMonth=+m;render()">${opts}</select>
-  </div>
-  <div class="stat-grid">
-    <div class="stat" style="background:var(--sage-l)"><div class="stat-ic">✅</div><div class="stat-v" style="color:var(--sage-d);font-size:17px">$${totalDone.toLocaleString()}</div><div class="stat-l">已完成收入</div></div>
-    <div class="stat" style="background:var(--gold-l)"><div class="stat-ic">⏳</div><div class="stat-v" style="color:var(--gold);font-size:17px">$${totalUp.toLocaleString()}</div><div class="stat-l">預計收入</div></div>
-    <div class="stat" style="background:#EBF0FC"><div class="stat-ic">👤</div><div class="stat-v" style="color:#5B78C9">${indDone.length}<span style="font-size:12px;font-weight:400;margin-left:2px">次</span></div><div class="stat-l">個別課</div></div>
-    <div class="stat" style="background:var(--lav-l)"><div class="stat-ic">👥</div><div class="stat-v" style="color:var(--lav)">${grpDone.length}<span style="font-size:12px;font-weight:400;margin-left:2px">次</span></div><div class="stat-l">團體課</div></div>
   </div>
   <div class="card">
     <div class="stitle">📅 本週收入（${week.label}）</div>
@@ -1214,24 +1029,8 @@ function renderIncome(){
     <div style="font-size:12px;color:var(--navy-l);background:var(--bg);border-radius:10px;padding:9px 12px">本週抽成（${Math.round(+DB.settings.commissionRate||60)}%）：<strong style="color:var(--sage-d)">$${weeklyCommission.toLocaleString()}</strong></div>
   </div>
   <div class="card">
-    <div class="stitle">📈 ${incomeYear} 年月收入</div>
-    <div class="inc-bars">${monthly.map((v,i)=>`<div class="ib-wrap">
-      <div class="ib-v">${v>0?'$'+(v/1000).toFixed(0)+'k':''}</div>
-      <div class="ib" style="height:${Math.max((v/maxM)*90,v>0?4:2)}px;background:${i===incomeMonth?'var(--sage-d)':'var(--sage-l)'}"></div>
-      <div class="ib-l" style="color:${i===incomeMonth?'var(--sage-d)':'var(--muted)'};font-weight:${i===incomeMonth?700:400}">${i+1}</div>
-    </div>`).join('')}</div>
-  </div>
-  ${byCase.length?`<div class="card"><div class="stitle">👥 個案分佈</div>${byCase.map(c=>`
-  <div style="margin-bottom:11px">
-    <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px">
-      <div style="display:flex;align-items:center;gap:5px"><div style="width:9px;height:9px;border-radius:50%;background:${c.color}"></div><span style="font-weight:600">${c.name}</span></div>
-      <span style="color:var(--navy-l)">$${c.income.toLocaleString()} (${c.count}次)</span>
-    </div>
-    <div class="prog"><div class="prog-bar" style="width:${totalDone?(c.income/totalDone*100):0}%;background:${c.color}"></div></div>
-  </div>`).join('')}</div>`:''}
- 
-  <div class="card">
     <div class="stitle">💵 抽成計算</div>
+    <div style="font-size:12px;color:var(--muted);margin-bottom:12px">新級距自 ${escapeHTML(DB.settings.commissionEffectiveMonth||OT.COMMISSION.effectiveMonth)} 生效：前 100,000 元抽成 60,000 元，超額部分 65%</div>
     <div style="font-size:12px;color:var(--muted);margin-bottom:12px">抽成比例：<span id="commission-rate-display">${Math.round((+DB.settings.commissionRate||60))}%</span>
       <button onclick="toggleCommissionEdit()" style="margin-left:8px;background:var(--border);border:none;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer">修改</button>
     </div>
@@ -1248,8 +1047,8 @@ function renderIncome(){
         <div style="font-family:Georgia,serif;font-size:20px;font-weight:700;color:var(--sage-d)">$${totalDone.toLocaleString()}</div>
       </div>
       <div style="background:var(--gold-l);border-radius:12px;padding:14px">
-        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">你的抽成（${Math.round(+DB.settings.commissionRate||60)}%）</div>
-        <div style="font-family:Georgia,serif;font-size:20px;font-weight:700;color:var(--gold)">$${Math.round(totalDone*(+DB.settings.commissionRate||60)/100).toLocaleString()}</div>
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">本月抽成</div>
+        <div style="font-family:Georgia,serif;font-size:20px;font-weight:700;color:var(--gold)">$${OT.commission(totalDone,month,DB.settings).toLocaleString()}</div>
       </div>
       <div style="background:#EBF0FC;border-radius:12px;padding:14px">
         <div style="font-size:11px;color:var(--muted);margin-bottom:4px">預計收入</div>
@@ -1257,7 +1056,7 @@ function renderIncome(){
       </div>
       <div style="background:var(--lav-l);border-radius:12px;padding:14px">
         <div style="font-size:11px;color:var(--muted);margin-bottom:4px">預計抽成</div>
-        <div style="font-family:Georgia,serif;font-size:20px;font-weight:700;color:var(--lav)">$${Math.round(totalUp*(+DB.settings.commissionRate||60)/100).toLocaleString()}</div>
+        <div style="font-family:Georgia,serif;font-size:20px;font-weight:700;color:var(--lav)">$${OT.commission(totalUp,month,DB.settings).toLocaleString()}</div>
       </div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
@@ -1267,10 +1066,19 @@ function renderIncome(){
       </div>
       <div style="background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:14px">
         <div style="font-size:11px;color:var(--muted);margin-bottom:4px">抽成總和（已收＋預計）</div>
-        <div style="font-family:Georgia,serif;font-size:20px;font-weight:700;color:var(--navy)">$${Math.round((totalDone+totalUp)*(+DB.settings.commissionRate||60)/100).toLocaleString()}</div>
+        <div style="font-family:Georgia,serif;font-size:20px;font-weight:700;color:var(--navy)">$${OT.commission(totalDone+totalUp,month,DB.settings).toLocaleString()}</div>
       </div>
     </div>
-  </div>`;
+  </div>
+  <div class="card">
+    <div class="stitle">📈 ${incomeYear} 年月收入</div>
+    <div class="inc-bars">${monthly.map((v,i)=>`<div class="ib-wrap">
+      <div class="ib-v">${v>0?'$'+(v/1000).toFixed(0)+'k':''}</div>
+      <div class="ib" style="height:${Math.max((v/maxM)*90,v>0?4:2)}px;background:${i===incomeMonth?'var(--sage-d)':'var(--sage-l)'}"></div>
+      <div class="ib-l" style="color:${i===incomeMonth?'var(--sage-d)':'var(--muted)'};font-weight:${i===incomeMonth?700:400}">${i+1}</div>
+    </div>`).join('')}</div>
+  </div>
+`;
 }
  
 // ══════════════════════════════════════════════════
@@ -1279,24 +1087,22 @@ function renderIncome(){
 function renderSettings(){
   const s=DB.settings;
   return`
-  <div class="ptitle">收費設定 ⚙️</div>
-  <div class="psub">依課程類型與時段設定費用</div>
+  <div class="ptitle">設定 ⚙️</div>
+  <div class="psub">管理收費與登入裝置</div>
   <div class="card">
+    <div class="stitle">收費設定</div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
       <div></div>
       <div style="text-align:center;font-size:11px;font-weight:700;color:var(--muted)">平日白天</div>
       <div style="text-align:center;font-size:11px;font-weight:700;color:var(--muted)">平日晚上/假日</div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:center;margin-bottom:10px">
-      <div style="font-size:13px;font-weight:600">🔬 初評</div>
+      <div style="font-size:13px;font-weight:600">🔬 評估</div>
       <input class="fi" type="number" id="s-ai-day" value="${s.fee_assess_init_day||3000}">
       <input class="fi" type="number" id="s-ai-ew" value="${s.fee_assess_init_ew||3500}">
     </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:center;margin-bottom:10px">
-      <div style="font-size:13px;font-weight:600">🔬 追蹤評估</div>
-      <input class="fi" type="number" id="s-af-day" value="${s.fee_assess_follow_day||2000}">
-      <input class="fi" type="number" id="s-af-ew" value="${s.fee_assess_follow_ew||2500}">
-    </div>
+    <input type="hidden" id="s-af-day" value="${s.fee_assess_follow_day||2000}">
+    <input type="hidden" id="s-af-ew" value="${s.fee_assess_follow_ew||2500}">
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;align-items:center;margin-bottom:10px">
       <div style="font-size:13px;font-weight:600">👤 個別課</div>
       <input class="fi" type="number" id="s-ind-day" value="${s.fee_individual_day||1200}">
@@ -1308,6 +1114,14 @@ function renderSettings(){
       <input class="fi" type="number" id="s-grp-ew" value="${s.fee_group_ew||1100}">
     </div>
     <button class="btn btn-sage btn-full" onclick="saveSettings()">💾 儲存設定</button>
+  </div>
+  <div class="card">
+    <div class="stitle">帳號與登入</div>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:14px">查看或撤銷裝置的登入權限。</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-border" style="flex:1;min-width:120px" onclick="manageDevices()">管理登入裝置</button>
+      <button class="btn btn-red" style="flex:1;min-width:120px" onclick="logout()">登出</button>
+    </div>
   </div>`;
 }
  
@@ -1453,7 +1267,10 @@ async function _doDeleteCase(id){
 }
  
 // ── Appt ──
-function openApptModal(prefillCaseId=''){
+let selectedApptDates=new Set(),multiMonth=OT.today().slice(0,7),batchBusy=false;
+function openApptModal(prefillCaseId='',prefillDate=OT.today()){
+  const initialDate=OT.parseDate(prefillDate)?.iso||OT.today();
+  selectedApptDates=new Set();multiMonth=initialDate.slice(0,7);
   const isWeekend=d=>{if(!d)return false;const day=new Date(d).getDay();return day===0||day===6;};
   document.getElementById('ma-title').textContent='新增預約';
   document.getElementById('ma-body').innerHTML=`
@@ -1464,7 +1281,7 @@ function openApptModal(prefillCaseId=''){
     </select>
   </div>
   <div class="frow">
-    <div class="fg"><label class="fl">日期 *</label><input class="fi" type="date" id="af-date" value="${new Date().toISOString().slice(0,10)}" onchange="autoFillFee()"></div>
+    <div class="fg"><label class="fl">日期 *</label><input class="fi" type="date" id="af-date" value="${initialDate}" onchange="autoFillFee()"></div>
     <div class="fg"><label class="fl">時間</label><input class="fi" type="time" id="af-time" value="09:00"></div>
   </div>
   <div class="frow">
@@ -1472,8 +1289,7 @@ function openApptModal(prefillCaseId=''){
       <select class="fsel" id="af-type" onchange="autoFillFee()">
         <option value="individual">👤 個別課</option>
         <option value="group">👥 團體課</option>
-        <option value="assess_init">🔬 初評</option>
-        <option value="assess_follow">🔬 追蹤評估</option>
+        <option value="assess_init">🔬 評估</option>
       </select>
     </div>
     <div class="fg"><label class="fl">時段</label>
@@ -1484,17 +1300,23 @@ function openApptModal(prefillCaseId=''){
     </div>
   </div>
   <div class="fg"><label class="fl">費用（元）</label><input class="fi" type="number" id="af-fee" value="${DB.settings.fee_individual_day||1200}"></div>
+  <input type="hidden" id="af-duration" value="50">
+  <input type="hidden" id="af-gsize" value="1">
   <div class="fg"><label class="fl">治療內容</label><input class="fi" id="af-note" placeholder="如：精細動作訓練"></div>
   <div class="fg"><label class="fl">重複設定</label>
     <select class="fsel" id="af-recurring" onchange="toggleRecurringEnd()">
       <option value="once">單次預約</option>
       <option value="weekly">每週相同時間重複</option>
+      <option value="multiple">多日期批次預約</option>
     </select>
   </div>
   <div id="af-recurring-wrap" style="display:none">
     <div class="fg"><label class="fl">重複到（結束日期）</label><input class="fi" type="date" id="af-recurring-end"></div>
   </div>
-  <button class="btn btn-peach btn-full" onclick="submitAppt()">📅 新增預約</button>`;
+  <div id="af-multiple" style="display:none"><div id="multi-calendar"></div></div>
+  <label style="display:block;margin:12px 0"><input type="checkbox" id="af-allow-conflicts"> 已確認時間重疊，仍要新增</label>
+  <div id="batch-result" role="status" style="margin:12px 0;font-size:13px;overflow-wrap:anywhere"></div>
+  <button id="batch-submit" class="btn btn-peach btn-full" onclick="submitAppt()">📅 新增預約</button>`;
   openModal('modal-appt');
 }
  
@@ -1503,6 +1325,10 @@ function toggleRecurringEnd(){
   const v=document.getElementById('af-recurring')?.value;
   const w=document.getElementById('af-recurring-wrap');
   if(w) w.style.display=v==='weekly'?'block':'none';
+  document.getElementById('af-multiple').style.display=v==='multiple'?'block':'none';
+  document.getElementById('af-date').disabled=v==='multiple';
+  if(v==='multiple')renderMultiCalendar();
+  document.getElementById('batch-submit').textContent=v==='multiple'?'一鍵新增預約':'新增預約';
 }
 function autoFillFee(){
   const type=document.getElementById('af-type')?.value||'individual';
@@ -1511,38 +1337,68 @@ function autoFillFee(){
   const fi=document.getElementById('af-fee');if(fi)fi.value=fee;
 }
  
+function renderMultiCalendar(){
+ const [y,m]=multiMonth.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)).getUTCDay(),days=new Date(Date.UTC(y,m,0)).getUTCDate();
+ document.getElementById('multi-calendar').innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0"><button class="btn btn-border btn-sm" onclick="changeMultiMonth(-1)">‹ 上月</button><strong>${multiMonth}</strong><button class="btn btn-border btn-sm" onclick="changeMultiMonth(1)">下月 ›</button></div>
+ <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">${DAYS.map(d=>`<span style="text-align:center">${d}</span>`).join('')}${'<span></span>'.repeat(first)}${Array.from({length:days},(_,i)=>{const d=`${multiMonth}-${String(i+1).padStart(2,'0')}`,chosen=selectedApptDates.has(d);return `<button aria-label="${d}" aria-pressed="${chosen}" onclick="toggleMultiDate('${d}')" style="min-height:40px;border:1px solid var(--border);border-radius:8px;background:${chosen?'var(--sage-d)':'var(--card)'};color:${chosen?'white':'var(--navy)'}">${i+1}</button>`;}).join('')}</div>
+ <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0"><strong>已選 ${selectedApptDates.size} 日／${selectedApptDates.size} 筆預約</strong><button class="btn btn-border btn-sm" onclick="selectedApptDates.clear();renderMultiCalendar()">清除全部</button></div>
+ <div style="display:flex;gap:6px;flex-wrap:wrap">${[...selectedApptDates].sort().map(d=>`<button class="btn btn-border btn-sm" onclick="toggleMultiDate('${d}')" aria-label="移除 ${d}">${d} ×</button>`).join('')}</div>`;
+}
+function changeMultiMonth(delta){const [y,m]=multiMonth.split('-').map(Number);multiMonth=new Date(Date.UTC(y,m-1+delta,1)).toISOString().slice(0,7);renderMultiCalendar();}
+function toggleMultiDate(date){if(selectedApptDates.has(date))selectedApptDates.delete(date);else selectedApptDates.add(date);renderMultiCalendar();}
+function copyAppointment(id){
+ const a=DB.appts.find(x=>x.id===id);if(!a)return;
+ const fixed=OT.copyFixed(a);openApptModal(fixed.caseId);
+ if(fixed.type==='assess_follow')document.querySelector('#af-type option[value="assess_init"]').value='assess_follow';
+ for(const [key,field] of Object.entries({time:'af-time',duration:'af-duration',fee:'af-fee',type:'af-type',groupSize:'af-gsize',timeSlot:'af-slot'})){
+  if(fixed[key]!==undefined)document.getElementById(field).value=key==='timeSlot'?({weekday:'day',weekend:'evening_weekend'}[fixed[key]]||fixed[key]):fixed[key];
+ }
+ document.getElementById('af-date').value='';
+ document.getElementById('af-note').value='';
+ document.getElementById('ma-title').textContent='複製預約：請選擇新日期';
+}
 async function submitAppt(){
-  const caseId=document.getElementById('af-case').value,date=document.getElementById('af-date').value;
-  if(!caseId||!date){toast('❌ 請選擇個案和日期');return;}
-  const type=document.getElementById('af-type').value;
-  const slot=document.getElementById('af-slot')?.value||'day';
-  const recurring=document.getElementById('af-recurring')?.value||'once';
-  const recurringEnd=document.getElementById('af-recurring-end')?.value||'';
-  const baseAppt={caseId,time:document.getElementById('af-time').value,duration:50,fee:+document.getElementById('af-fee').value||0,note:document.getElementById('af-note').value,status:'upcoming',type,groupSize:1,timeSlot:slot,recurring};
-  const appts=[];
-  if(recurring==='weekly'&&recurringEnd&&recurringEnd>date){
-    const rid=newId();
-    let cur=new Date(date);
-    const end=new Date(recurringEnd);
-    while(cur<=end){
-      appts.push({...baseAppt,id:newId(),date:cur.toISOString().slice(0,10),recurringId:rid});
-      cur.setDate(cur.getDate()+7);
-    }
-  } else {
-    appts.push({...baseAppt,id:newId(),date,recurringId:''});
-  }
-  DB.appts.push(...appts);
-  const cidx=DB.cases.findIndex(c=>c.id===caseId);if(cidx>=0)DB.cases[cidx].sessions+=appts.length;
-  closeModal('modal-appt');toast('💾 儲存中…');await Promise.all([saveAll('appts')(),saveAll('cases')()]);
-  saveCache();toast(`✅ 已新增 ${appts.length} 筆預約`);render();
+ if(batchBusy){toast('預約儲存／同步中，請稍候');return;}
+ const caseId=document.getElementById('af-case').value,date=document.getElementById('af-date').value,mode=document.getElementById('af-recurring').value;
+ let dates=mode==='multiple'?[...selectedApptDates].sort():[date];
+ if(!caseId||!dates.length||dates.some(d=>!OT.parseDate(d))){toast('請選擇個案和有效日期');return;}
+ if(mode==='weekly'){
+  const end=document.getElementById('af-recurring-end').value;
+  if(!OT.parseDate(end)||end<date){toast('請選擇有效結束日期');return;}
+  dates=[];const cur=new Date(date+'T00:00:00Z');
+  while(cur.toISOString().slice(0,10)<=end&&dates.length<=366){dates.push(cur.toISOString().slice(0,10));cur.setUTCDate(cur.getUTCDate()+7);}
+ }
+ if(dates.length>366){toast('每次最多新增 366 筆預約');return;}
+ const appointment={caseId,time:document.getElementById('af-time').value,duration:+document.getElementById('af-duration').value,fee:+document.getElementById('af-fee').value,note:document.getElementById('af-note').value,type:document.getElementById('af-type').value,groupSize:+document.getElementById('af-gsize').value||1,timeSlot:document.getElementById('af-slot').value};
+ batchBusy=true;const button=document.getElementById('batch-submit');button.disabled=true;
+ let savedResult=null;
+ try{
+  const result=await api('batchAppointments',{requestId:crypto.randomUUID(),appointment,dates,allowConflicts:document.getElementById('af-allow-conflicts').checked});
+  savedResult=result;
+  const r=document.getElementById('batch-result');
+  r.textContent=`新增成功 ${result.created.length} 筆，略過 ${result.skipped.length} 筆，失敗 ${result.failed.length} 筆。`+(result.skipped.length?` 重複日期：${result.skipped.join('、')}。`:'')+result.failed.map(f=>`${f.date}：${f.reason}`).join('；');
+  if(mode==='multiple'){for(const a of result.created)selectedApptDates.delete(a.date);for(const d of result.skipped)selectedApptDates.delete(d);renderMultiCalendar();}
+  const complete=!result.failed.length&&!result.conflicts.length;
+  if(complete){closeModal('modal-appt');toast(r.textContent+' 正在同步行事曆與收入…',8000);}
+  await loadAll({interactive:false});render();
+  if(complete)toast(r.textContent,result.skipped.length?8000:4500);
+ }catch(e){
+  const r=document.getElementById('batch-result');
+  if(savedResult){
+   const message='預約結果已確認，但資料同步未完成；請稍後按「同步」。'+e.message;
+   if(r)r.textContent+=' '+message;
+   toast(message,8000);
+  }else if(r){r.textContent=e.message+'；請同步後重試，後端會略過已建立的預約。';}
+ }
+ finally{batchBusy=false;button.disabled=false;}
 }
- 
+
 async function toggleApptStatus(id){
-  const a=DB.appts.find(x=>x.id===id);if(!a)return;
-  a.status=a.status==='done'?'upcoming':'done';
-  toast('💾 更新中…');await saveAll('appts')();toast('✅ 已更新');render();
+ const a=DB.appts.find(x=>x.id===id);if(!a)return;
+ const before=a.status;a.status=a.status==='done'?'upcoming':'done';
+ try{await saveAll('appts')();toast('已更新');render();}catch(e){a.status=before;toast(e.message);}
 }
- 
+
 function openEditApptModal(id){
   const a=DB.appts.find(x=>x.id===id);if(!a)return;
   document.getElementById('ma-title').textContent='編輯預約';
@@ -1556,22 +1412,14 @@ function openEditApptModal(id){
     <div class="fg"><label class="fl">日期</label><input class="fi" type="date" id="af-date" value="${a.date}" onchange="autoFillFee()"></div>
     <div class="fg"><label class="fl">時間</label><input class="fi" type="time" id="af-time" value="${a.time}"></div>
   </div>
-  <div class="frow">
     <div class="fg"><label class="fl">課程類型</label>
       <select class="fsel" id="af-type" onchange="toggleGroupSize();autoFillFee()">
         <option value="individual"${a.type==='individual'?' selected':''}>👤 個別課</option>
         <option value="group"${a.type==='group'?' selected':''}>👥 團體課</option>
-        <option value="assess_init"${a.type==='assess_init'?' selected':''}>🔬 初評</option>
-        <option value="assess_follow"${a.type==='assess_follow'?' selected':''}>🔬 追蹤評估</option>
+        <option value="${a.type==='assess_follow'?'assess_follow':'assess_init'}"${['assess_init','assess_follow'].includes(a.type)?' selected':''}>🔬 評估</option>
       </select>
     </div>
-    <div class="fg" id="groupSizeWrap" style="display:${a.type==='group'?'block':'none'}"><label class="fl">人數</label>
-      <select class="fsel" id="af-gsize" onchange="autoFillFee()">
-        <option value="2"${a.groupSize===2?' selected':''}>2人班</option>
-        <option value="3"${a.groupSize===3?' selected':''}>3人班</option>
-      </select>
-    </div>
-  </div>
+  <input type="hidden" id="af-gsize" value="${a.groupSize||1}">
   <div class="fg"><label class="fl">費用（元）</label><input class="fi" type="number" id="af-fee" value="${a.fee}"></div>
   <div class="fg"><label class="fl">治療內容</label><input class="fi" id="af-note" value="${a.note||''}"></div>
   <div class="fg"><label class="fl">狀態</label>
@@ -1580,12 +1428,15 @@ function openEditApptModal(id){
       <option value="done"${a.status==='done'?' selected':''}>已完成</option>
     </select>
   </div>
+  <label style="display:block;margin:12px 0"><input type="checkbox" id="af-edit-allow-conflicts"> 已確認時間重疊，仍要儲存</label>
+  <button class="btn btn-border btn-full" onclick="copyAppointment('${id}')">複製預約</button>
   <button class="btn btn-peach btn-full" onclick="submitEditAppt('${id}')">💾 儲存修改</button>`;
   openModal('modal-appt');
 }
  
 async function submitEditAppt(id){
   const a=DB.appts.find(x=>x.id===id);if(!a)return;
+  const before={...a};
   const type=document.getElementById('af-type').value;
   const gsize=type==='group'?+document.getElementById('af-gsize').value:1;
   const date=document.getElementById('af-date').value;
@@ -1596,7 +1447,7 @@ async function submitEditAppt(id){
   a.fee=+document.getElementById('af-fee').value||0;
   a.note=document.getElementById('af-note').value;
   a.status=document.getElementById('af-status').value;
-  closeModal('modal-appt');toast('💾 儲存中…');await saveAll('appts')();toast('✅ 已儲存');render();
+  try{await saveAll('appts')();closeModal('modal-appt');toast('已儲存');render();}catch(e){Object.assign(a,before);toast(e.message);}
 }
  
 function deleteAppt(id){
@@ -1618,16 +1469,17 @@ function deleteAppt(id){
     </div>`;
     document.body.appendChild(overlay);
     document.getElementById('da-cancel').onclick=()=>overlay.remove();
-    document.getElementById('da-one').onclick=async()=>{overlay.remove();DB.appts=DB.appts.filter(x=>x.id!==id);toast('🗑 刪除中…');await saveAll('appts')();saveCache();toast('✅ 已刪除');render();};
-    document.getElementById('da-all').onclick=async()=>{overlay.remove();const rid=a.recurringId;DB.appts=DB.appts.filter(x=>x.recurringId!==rid);toast('🗑 刪除中…');await saveAll('appts')();saveCache();toast('✅ 已刪除所有重複預約');render();};
+    document.getElementById('da-one').onclick=async()=>{overlay.remove();await removeAppointments(x=>x.id===id);};
+    document.getElementById('da-all').onclick=async()=>{overlay.remove();const rid=a.recurringId;await removeAppointments(x=>x.recurringId===rid);};
   } else {
     confirmDialog('確定要刪除此預約？',async()=>{
-      DB.appts=DB.appts.filter(x=>x.id!==id);
-      toast('🗑 刪除中…');await saveAll('appts')();saveCache();toast('✅ 已刪除');render();
+      await removeAppointments(x=>x.id===id);
     });
   }
 }
  
+async function removeAppointments(matches){const before=DB.appts;DB.appts=before.filter(x=>!matches(x));try{await saveAll('appts')();toast('已刪除');render();}catch(e){DB.appts=before;toast(e.message);render();}}
+
 // ── Goal ──
 function openGoalModal(editId=null){
   const g=editId?DB.goals.find(x=>x.id===editId):null;
@@ -1799,7 +1651,7 @@ function openNoteModal(editId=null){
   window._editNoteId=editId||null;
   const n=editId?DB.notes.find(x=>x.id===editId):null;
   document.getElementById('mn-title').textContent=n?'編輯治療紀錄':(currentCase?.name||'')+' · 新增治療紀錄';
-  const today=new Date().toISOString().slice(0,10);
+  const today=OT.today();
   const draft=!n?loadNoteDraft(null):loadNoteDraft(editId);
   const goals=draft?.goals ?? (n?stripGoalAreaLabels(getNoteGoals(n)):getActiveGoalText(currentCase?.id));
   const records=draft?.records ?? (n?parseActivityRecords(n):[]);
@@ -2027,7 +1879,7 @@ function openAssessModal(editId=null){
         ${Object.keys(ASSESS_TOOLS).map(k=>`<option value="${k}"${k===toolKey?' selected':''}>${ASSESS_TOOLS[k].name}</option>`).join('')}
       </select>
     </div>
-    <div class="fg"><label class="fl">評估日期</label><input class="fi" type="date" id="asf-date" value="${a?.date||new Date().toISOString().slice(0,10)}"></div>
+    <div class="fg"><label class="fl">評估日期</label><input class="fi" type="date" id="asf-date" value="${a?.date||OT.today()}"></div>
   </div>
   <div id="assess-content-wrap"></div>
   <div class="fg"><label class="fl">質性描述</label><textarea class="fta" id="asf-notes" placeholder="評估過程觀察、合作度、行為表現…">${a?.notes||''}</textarea></div>
@@ -2191,11 +2043,11 @@ function openMilestoneModal(){
   document.getElementById('mm-title').textContent=`${c.name} · 發展里程碑`;
   document.getElementById('mm-body').innerHTML=`
   <div style="background:var(--sage-l);border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px;color:var(--sage-d);line-height:1.6">
-    📌 目前年齡：<strong>${age(c.dob)}（${ageMonths(c.dob)}個月）</strong><br>
+    📌 目前年齡：<strong>${age(c.dob)}（${ageMonths(c.dob)??'未設定'} 個月）</strong><br>
     🌱 目前應具備：<strong>${ms.title}</strong><br>
     🎯 下一階段可訓練：<strong>${nextMs.title}</strong>
   </div>
-  <div class="fg"><label class="fl">評估日期</label><input class="fi" type="date" id="mf-date" value="${new Date().toISOString().slice(0,10)}"></div>
+  <div class="fg"><label class="fl">評估日期</label><input class="fi" type="date" id="mf-date" value="${OT.today()}"></div>
   <div style="background:var(--bg);border-radius:12px;padding:12px;margin-bottom:14px;border:1px solid var(--border)">
     <div style="font-size:14px;font-weight:800;color:var(--sage-d);margin-bottom:10px">🌱 目前應具備｜${ms.title}</div>
     ${renderMilestoneSection('粗大動作','mf-gross',ms.gross)}
@@ -2312,7 +2164,7 @@ function renderInitialAssessForm(c, d){
     <input type="checkbox" style="cursor:pointer" ${d[key+'_skip']?'checked':''} onchange="iaSet('${key}_skip','true',this.checked,false)"> 未評估</label>
   </td></tr>`;
  
-  const today = new Date().toISOString().slice(0,10);
+  const today = OT.today();
  
   return `
   <div style="display:flex;gap:8px;justify-content:flex-end;margin-bottom:12px;flex-wrap:wrap">
@@ -2786,45 +2638,38 @@ async function generateSOAP(){
 const CACHE_KEY='ot_db_cache';
 const CACHE_TTL=10*60*1000; // 10 minutes
  
-function saveCache(){
-  try{
-    localStorage.setItem(CACHE_KEY,JSON.stringify({ts:Date.now(),db:DB}));
-  }catch(e){console.warn('Cache save failed',e);}
+function saveCache(){} // Data stays in memory; never boot from unauthenticated browser cache.
+function loadCache(){return false;}
+function showLogin(){
+ document.getElementById('app').style.display='none';
+ document.getElementById('loading').style.display='none';
+ document.getElementById('pwd-screen').style.display='flex';
+ DB={cases:[],appts:[],goals:[],notes:[],assessments:[],milestones:[],initialAssessments:[],settings:{}};
+ tableVersions={};
 }
- 
-function loadCache(){
-  try{
-    const raw=localStorage.getItem(CACHE_KEY);
-    if(!raw)return false;
-    const {ts,db}=JSON.parse(raw);
-    if(Date.now()-ts>CACHE_TTL)return false;
-    DB=db;
-    ['cases','appts','goals','assessments','milestones','initialAssessments'].forEach(k=>{if(Array.isArray(DB[k]))DB[k]=dedupeById(DB[k]);});
-    if(Array.isArray(DB.notes))DB.notes=dedupeExact(DB.notes);
-    normalizeNoteIds();
-    return true;
-  }catch(e){return false;}
+function loginError(message){const el=document.getElementById('pwd-error');el.textContent=message;el.style.display='block';}
+let loginBusy=false,sendUntil=0;
+async function sendCode(){
+ if(loginBusy||Date.now()<sendUntil)return;
+ loginBusy=true;
+ try{await api('sendCode',{email:document.getElementById('login-email').value});sendUntil=Date.now()+60000;document.getElementById('pwd-error').style.display='none';toast('若此 Email 已獲授權，將收到驗證碼');}
+ catch(e){loginError(e.message);}finally{loginBusy=false;updateSendButton();}
 }
- 
-function checkPwd(){
-  const input=document.getElementById('pwd-input').value;
-  const err=document.getElementById('pwd-error');
-  if(input==='1106'){
-    document.getElementById('pwd-screen').style.display='none';
-    document.getElementById('loading').style.display='flex';
-    boot();
-  } else {
-    err.style.display='block';
-    document.getElementById('pwd-input').value='';
-    document.getElementById('pwd-input').focus();
-  }
+function updateSendButton(){const b=document.getElementById('send-code');const seconds=Math.max(0,Math.ceil((sendUntil-Date.now())/1000));b.disabled=seconds>0||loginBusy;b.textContent=seconds?`重新寄送（${seconds} 秒）`:'寄送／重新寄送驗證碼';}
+setInterval(updateSendButton,1000);
+async function verifyCode(){
+ if(loginBusy)return;loginBusy=true;
+ try{await api('verifyCode',{email:document.getElementById('login-email').value,code:document.getElementById('login-code').value});document.getElementById('login-code').value='';document.getElementById('pwd-screen').style.display='none';document.getElementById('loading').style.display='flex';await boot();}
+ catch(e){loginError(e.message);}finally{loginBusy=false;}
 }
- 
-// Auto-focus password input on load
-window.addEventListener('load',()=>{
-  document.getElementById('pwd-input')?.focus();
-});
- 
+async function logout(){try{await api('logout');}catch(e){toast(e.message);return;}clearLocalData();showLogin();}
+function clearLocalData(){for(const k of Object.keys(localStorage))if(k==='ot_db_cache'||k.startsWith('ot_note_draft'))localStorage.removeItem(k);}
+async function manageDevices(){
+ try{const {sessions}=await api('sessions');document.getElementById('ma-title').textContent='登入裝置';document.getElementById('ma-body').innerHTML=sessions.map(s=>`<div class="card-row"><span>${new Date(s.created).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}${s.current?'（目前裝置）':''}</span><button class="btn btn-border btn-sm" onclick="revokeDevice('${s.id}',${s.current})">撤銷</button></div>`).join('');openModal('modal-appt');}catch(e){toast(e.message);}
+}
+async function revokeDevice(id,current){try{await api('revoke',{id});if(current){clearLocalData();closeModal('modal-appt');showLogin();}else await manageDevices();}catch(e){toast(e.message);}}
+async function restoreLogin(){localStorage.removeItem('ot_db_cache');try{await api('session');document.getElementById('pwd-screen').style.display='none';document.getElementById('loading').style.display='flex';await boot();}catch(e){showLogin();if(e.message!=='請先登入')loginError(e.message);}}
+
 async function boot(){
   // Step 1: Show cached data instantly if available
   const hasCached=loadCache();
@@ -2839,7 +2684,7 @@ async function boot(){
   // Step 2: No cache - load fresh
   document.querySelector('#loading p').textContent='連線中…';
   try{
-    await getAccessToken();
+    await api('session');
     document.querySelector('#loading p').textContent='讀取資料中…';
     await initSheets();
     await loadAll();
@@ -2862,7 +2707,7 @@ async function boot(){
  
 async function syncInBackground(){
   try{
-    await getAccessToken();
+    await api('session');
     await loadAll({interactive:false}); // 背景同步：發現異常驟減時只跳提示、不覆蓋畫面
     saveCache();
     render(); // refresh UI with latest data
@@ -2871,7 +2716,9 @@ async function syncInBackground(){
     toast('⚠️ 背景同步失敗，目前顯示的可能是舊資料');
   }
 }
-boot();
+let lastDisplayDate=OT.today();
+setInterval(()=>{const date=OT.today();if(date!==lastDisplayDate){lastDisplayDate=date;if(document.getElementById('app').style.display!=='none')render();}},30000);
+restoreLogin();
 </script>
 </body>
 </html>

@@ -1,17 +1,15 @@
+import { authorize, checkOrigin } from '../lib/backend.js';
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Cache-Control', 'no-store');
 
-  if (req.method === 'OPTIONS') {
-    return res.status(200).end();
-  }
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method Not Allowed' });
   }
 
   try {
+    checkOrigin(req);
+    await authorize(req);
     const apiKey = process.env.GEMINI_API_KEY;
 
     if (!apiKey) {
@@ -95,7 +93,7 @@ ${observation}
 
       return res.status(500).json({
         error: msg,
-        detail: geminiData
+
       });
     }
 
@@ -105,7 +103,7 @@ ${observation}
     if (!text) {
       return res.status(500).json({
         error: 'Gemini 沒有回傳內容',
-        detail: geminiData
+
       });
     }
 
@@ -127,7 +125,7 @@ ${observation}
     } catch (err) {
       return res.status(500).json({
         error: 'AI 回傳格式不是合法 JSON',
-        raw: text
+
       });
     }
 
@@ -140,10 +138,6 @@ ${observation}
       }
     });
   } catch (error) {
-    console.error(error);
-
-    return res.status(500).json({
-      error: error.message || '伺服器錯誤'
-    });
+    return res.status(error.status || 500).json({error: error.status ? error.message : '伺服器錯誤'});
   }
 }
