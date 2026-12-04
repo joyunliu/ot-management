@@ -35,6 +35,21 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.click('#bn-cases');assert.equal(await page.locator('#caseGrid .case-card').count(),1);
    await page.click('#bn-income');const headings=await page.locator('#main .stitle').allTextContents();assert.ok(headings[0].includes('本週收入'));assert.ok(headings[1].includes('抽成計算'));assert.ok(headings[2].includes('年月收入'));
    assert.equal(await page.locator('#main').getByText('個案分佈').count(),0);
+   // Calendar selection, including a year boundary, pre-fills the new appointment.
+   await page.click('#bn-calendar');await page.evaluate(()=>{calYear=2026;calMonth=11;calSel=null;render();});
+   await page.locator('.cal-grid .cell').filter({has:page.locator('.cnum',{hasText:/^31$/})}).click();
+   await page.locator('#main').getByRole('button',{name:'+ 新增預約',exact:true}).click();
+   assert.equal(await page.inputValue('#af-date'),'2026-12-31');
+   await page.evaluate(()=>closeModal('modal-appt'));await page.locator('.cal-nav').last().click();
+   await page.locator('.cal-grid .cell').filter({has:page.locator('.cnum',{hasText:/^4$/})}).click();
+   await page.locator('#main').getByRole('button',{name:'+ 新增預約',exact:true}).click();
+   assert.equal(await page.inputValue('#af-date'),'2027-01-04');
+   await page.selectOption('#af-recurring','multiple');assert.equal(await page.evaluate(()=>multiMonth),'2027-01');
+   await page.evaluate(()=>closeModal('modal-appt'));
+   await page.locator('.cal-grid .cell.sel').click();
+   await page.locator('#main').getByRole('button',{name:'+ 新增預約',exact:true}).click();
+   assert.equal(await page.inputValue('#af-date'),await page.evaluate(()=>OT.today()));
+   await page.evaluate(()=>closeModal('modal-appt'));
    await page.evaluate(()=>openEditApptModal('old'));await page.getByRole('button',{name:'複製預約',exact:true}).click();
    assert.equal(await page.inputValue('#af-fee'),'110000');assert.equal(await page.inputValue('#af-duration'),'60');assert.equal(await page.inputValue('#af-note'),'');assert.equal(await page.inputValue('#af-date'),'');
    await page.selectOption('#af-recurring','multiple');

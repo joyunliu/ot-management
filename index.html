@@ -966,7 +966,7 @@ function renderCalendar(){
   return`
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
     <div class="ptitle" style="margin-bottom:0">行事曆</div>
-    <button class="btn btn-peach btn-sm" onclick="openApptModal()">+ 新增預約</button>
+    <button class="btn btn-peach btn-sm" onclick="openApptModal('','${calSel?fmt(calSel):OT.today()}')">+ 新增預約</button>
   </div>
   <div class="card">
     <div class="cal-hd">
@@ -1255,8 +1255,9 @@ async function _doDeleteCase(id){
  
 // ── Appt ──
 let selectedApptDates=new Set(),multiMonth=OT.today().slice(0,7),batchBusy=false;
-function openApptModal(prefillCaseId=''){
-  selectedApptDates=new Set();multiMonth=OT.today().slice(0,7);
+function openApptModal(prefillCaseId='',prefillDate=OT.today()){
+  const initialDate=OT.parseDate(prefillDate)?.iso||OT.today();
+  selectedApptDates=new Set();multiMonth=initialDate.slice(0,7);
   const isWeekend=d=>{if(!d)return false;const day=new Date(d).getDay();return day===0||day===6;};
   document.getElementById('ma-title').textContent='新增預約';
   document.getElementById('ma-body').innerHTML=`
@@ -1267,7 +1268,7 @@ function openApptModal(prefillCaseId=''){
     </select>
   </div>
   <div class="frow">
-    <div class="fg"><label class="fl">日期 *</label><input class="fi" type="date" id="af-date" value="${OT.today()}" onchange="autoFillFee()"></div>
+    <div class="fg"><label class="fl">日期 *</label><input class="fi" type="date" id="af-date" value="${initialDate}" onchange="autoFillFee()"></div>
     <div class="fg"><label class="fl">時間</label><input class="fi" type="time" id="af-time" value="09:00"></div>
   </div>
   <div class="frow">
