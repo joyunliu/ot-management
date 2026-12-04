@@ -1,0 +1,48 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const http=require('node:http');const fs=require('node:fs');const path=require('node:path');const {chromium}=require('playwright');const {harness}=require('./support.cjs');
+test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
+ const h=harness();h.tables.個案[1]=['c1','測試甲','2023-06-26','female','','','','',0,'active','#7BAF8E','','yes',''];
+ h.tables.個案.push(['c2','測試乙','2024-01-31','','','','','',0,'pending','#E8A87C','','','']);
+ h.tables.預約.push(['old','c1','2026-12-04','14:00',60,110000,'不應複製的歷史內容','done','individual',1,'day','once','']);
+ const {default:handler}=await import('../api/bridge.js');
+ const savedFetch=global.fetch;
+ process.env.OT_BACKEND_URL='https://isolated-backend.invalid';process.env.OT_BACKEND_SECRET='test-only-secret';
+ global.fetch=async(url,options)=>{assert.equal(url,process.env.OT_BACKEND_URL);return {ok:true,json:async()=>h.post(JSON.parse(options.body))};};
+ const server=http.createServer(async(req,res)=>{
+  if(req.url==='/api/bridge'){
+   let raw='';for await(const chunk of req)raw+=chunk;req.body=JSON.parse(raw);res.status=n=>(res.statusCode=n,res);res.json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));};await handler(req,res);return;
+  }
+  const file=req.url==='/'?'index.html':req.url.slice(1);if(!['index.html','shared/domain.js'].includes(file)){res.statusCode=404;res.end();return;}
+  res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':'text/html');res.end(fs.readFileSync(path.join(process.cwd(),file)));
+ });
+ await new Promise(resolve=>server.listen(3031,'127.0.0.1',resolve));process.env.OT_APP_ORIGIN='http://localhost:3031';
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),headless:true,args:['--no-sandbox']});
+ try{
+  for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
+   const context=await browser.newContext({viewport,timezoneId:'America/Los_Angeles'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await page.goto('http://localhost:3031');await page.locator('#pwd-screen').waitFor({state:'visible'});
+   assert.equal(await page.evaluate(async()=>{const r=await fetch('/api/bridge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'load'})});return r.status;}),401);
+   await page.fill('#login-email','tester@example.invalid');await page.click('#send-code');await page.waitForFunction(()=>document.querySelector('#send-code').disabled);
+   const code=h.mails.at(-1).body.match(/\d{6}/)[0];await page.fill('#login-code',code);await page.getByRole('button',{name:'登入',exact:true}).click();await page.locator('#app').waitFor({state:'visible'});
+   assert.equal(await page.locator('#main .stat-grid .stat').count(),2);
+   assert.equal(await page.locator('#main').getByText('目標達成率').count(),0);
+   await page.reload();await page.locator('#app').waitFor({state:'visible'});
+   await page.click('#bn-cases');assert.equal(await page.locator('#caseGrid .case-card').count(),1);
+   await page.click('#bn-income');const headings=await page.locator('#main .stitle').allTextContents();assert.ok(headings[0].includes('本週收入'));assert.ok(headings[1].includes('抽成計算'));assert.ok(headings[2].includes('年月收入'));
+   assert.equal(await page.locator('#main').getByText('個案分佈').count(),0);
+   await page.evaluate(()=>openEditApptModal('old'));await page.getByRole('button',{name:'複製預約',exact:true}).click();
+   assert.equal(await page.inputValue('#af-fee'),'110000');assert.equal(await page.inputValue('#af-duration'),'60');assert.equal(await page.inputValue('#af-note'),'');assert.equal(await page.inputValue('#af-date'),'');
+   await page.selectOption('#af-recurring','multiple');
+   await page.evaluate(()=>{multiMonth='2027-01';renderMultiCalendar();});
+   await page.getByRole('button',{name:'2027-01-11',exact:true}).click();await page.getByRole('button',{name:'下月 ›',exact:true}).click();await page.getByRole('button',{name:'2027-02-08',exact:true}).click();
+   assert.equal(await page.evaluate(()=>selectedApptDates.size),2);
+   await page.getByRole('button',{name:'一鍵新增預約',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#batch-result').textContent.includes('新增成功'));
+   assert.match(await page.locator('#batch-result').textContent(),/略過 \d+ 筆/);
+   assert.equal(new Set(h.tables.預約.slice(1).map(r=>r[0])).size,h.tables.預約.length-1);
+   await page.evaluate(()=>closeModal('modal-appt'));
+   await page.click('#bn-dashboard');await page.waitForTimeout(350);await page.screenshot({path:`/workspace/ot-management/docs/preview-${viewport.width}.png`,fullPage:true});
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+   await page.getByRole('button',{name:'登出',exact:true}).click();await page.locator('#pwd-screen').waitFor({state:'visible'});assert.deepEqual(errors,[]);
+   await context.close();h.advance(60000);
+  }
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));global.fetch=savedFetch;}
+});
