@@ -2,7 +2,7 @@ const {test}=require('node:test');const assert=require('node:assert/strict');con
 test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
  const h=harness();h.tables.個案[1]=['c1','測試甲','2023-06-26','female','','','','',0,'active','#7BAF8E','','yes',''];
  h.tables.個案.push(['c2','測試乙','2024-01-31','','','','','',0,'pending','#E8A87C','','','']);
- h.tables.預約.push(['old','c1','2026-12-04','14:00',60,110000,'不應複製的歷史內容','done','individual',1,'day','once','']);
+ h.tables.預約.push(['old','c1','2026-12-04','14:00',60,110000,'不應複製的歷史內容','done','group',3,'day','once','']);
  const {default:handler}=await import('../api/bridge.js');
  const savedFetch=global.fetch;let nextLoadGate=null,failNextLoad=false;const releaseLoads=[];
  process.env.OT_BACKEND_URL='https://isolated-backend.invalid';process.env.OT_BACKEND_SECRET='test-only-secret';
@@ -30,6 +30,7 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.fill('#login-email','tester@example.invalid');await page.click('#send-code');await page.waitForFunction(()=>document.querySelector('#send-code').disabled);
    const code=h.mails.at(-1).body.match(/\d{6}/)[0];await page.fill('#login-code',code);await page.getByRole('button',{name:'登入',exact:true}).click();await page.locator('#app').waitFor({state:'visible'});
    assert.equal(await page.locator('#main .stat-grid .stat').count(),2);
+   assert.deepEqual(await page.locator('#topbar button').allTextContents(),['⟳ 同步']);
    assert.equal(await page.locator('#main').getByText('目標達成率').count(),0);
    await page.reload();await page.locator('#app').waitFor({state:'visible'});
    await page.click('#bn-cases');assert.equal(await page.locator('#caseGrid .case-card').count(),1);
@@ -52,6 +53,9 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.evaluate(()=>closeModal('modal-appt'));
    await page.evaluate(()=>openEditApptModal('old'));await page.getByRole('button',{name:'複製預約',exact:true}).click();
    assert.equal(await page.inputValue('#af-fee'),'110000');assert.equal(await page.inputValue('#af-duration'),'60');assert.equal(await page.inputValue('#af-note'),'');assert.equal(await page.inputValue('#af-date'),'');
+   assert.equal(await page.locator('#af-duration').isVisible(),false);
+   assert.equal(await page.locator('#af-gsize').isVisible(),false);
+   assert.equal(await page.inputValue('#af-gsize'),'3');
    await page.selectOption('#af-recurring','multiple');
    await page.evaluate(()=>{multiMonth='2027-01';renderMultiCalendar();});
    await page.getByRole('button',{name:'2027-01-11',exact:true}).click();await page.getByRole('button',{name:'下月 ›',exact:true}).click();await page.getByRole('button',{name:'2027-02-08',exact:true}).click();
@@ -60,6 +64,7 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.getByRole('button',{name:'一鍵新增預約',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#batch-result').textContent.includes('新增成功'));
    assert.match(await page.locator('#batch-result').textContent(),/略過 \d+ 筆/);
    assert.equal(new Set(h.tables.預約.slice(1).map(r=>r[0])).size,h.tables.預約.length-1);
+   assert.equal(h.tables.預約[2][4],60);assert.equal(h.tables.預約[2][9],3);
    await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
    assert.match(await page.locator('#toast').textContent(),/新增成功/);
    assert.equal(await page.evaluate(()=>batchBusy),true); // Full reload is still held.
@@ -92,6 +97,13 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.evaluate(async()=>{await loadAll({interactive:false});render();});
    await page.click('#bn-dashboard');await page.waitForTimeout(350);await page.screenshot({path:`/tmp/ot-management-preview-${viewport.width}.png`,fullPage:true});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+   await page.click('#bn-settings');
+   await page.getByRole('button',{name:'管理登入裝置',exact:true}).click();
+   await page.waitForFunction(()=>document.getElementById('ma-title').textContent==='登入裝置'&&document.getElementById('modal-appt').classList.contains('open'));
+   assert.match(await page.locator('#ma-body').textContent(),/目前裝置/);
+   await page.evaluate(()=>closeModal('modal-appt'));await page.waitForTimeout(350);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+   await page.screenshot({path:`/tmp/ot-settings-${viewport.width}.png`,fullPage:true});
    await page.getByRole('button',{name:'登出',exact:true}).click();await page.locator('#pwd-screen').waitFor({state:'visible'});assert.deepEqual(errors,[]);
    await context.close();h.advance(60000);
   }

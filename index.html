@@ -156,7 +156,7 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 <div id="app" style="display:none">
   <div id="topbar">
     <h1>🌿 OT 個案管理</h1>
-    <button class="sync-btn" onclick="manageDevices()">裝置</button><button class="sync-btn" onclick="logout()">登出</button><button class="sync-btn" onclick="syncAll()" id="syncBtn">⟳ 同步</button>
+    <button class="sync-btn" onclick="syncAll()" id="syncBtn">⟳ 同步</button>
   </div>
   <div id="main"></div>
   <nav id="bnav">
@@ -1080,9 +1080,10 @@ function renderIncome(){
 function renderSettings(){
   const s=DB.settings;
   return`
-  <div class="ptitle">收費設定 ⚙️</div>
-  <div class="psub">依課程類型與時段設定費用</div>
+  <div class="ptitle">設定 ⚙️</div>
+  <div class="psub">管理收費與登入裝置</div>
   <div class="card">
+    <div class="stitle">收費設定</div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:8px">
       <div></div>
       <div style="text-align:center;font-size:11px;font-weight:700;color:var(--muted)">平日白天</div>
@@ -1109,6 +1110,14 @@ function renderSettings(){
       <input class="fi" type="number" id="s-grp-ew" value="${s.fee_group_ew||1100}">
     </div>
     <button class="btn btn-sage btn-full" onclick="saveSettings()">💾 儲存設定</button>
+  </div>
+  <div class="card">
+    <div class="stitle">帳號與登入</div>
+    <p style="font-size:13px;color:var(--muted);margin-bottom:14px">查看或撤銷裝置的登入權限。</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap">
+      <button class="btn btn-border" style="flex:1;min-width:120px" onclick="manageDevices()">管理登入裝置</button>
+      <button class="btn btn-red" style="flex:1;min-width:120px" onclick="logout()">登出</button>
+    </div>
   </div>`;
 }
  
@@ -1288,7 +1297,8 @@ function openApptModal(prefillCaseId='',prefillDate=OT.today()){
     </div>
   </div>
   <div class="fg"><label class="fl">費用（元）</label><input class="fi" type="number" id="af-fee" value="${DB.settings.fee_individual_day||1200}"></div>
-  <div class="frow"><div class="fg"><label class="fl">課程時長（分鐘）</label><input class="fi" type="number" min="1" max="1440" id="af-duration" value="50"></div><div class="fg"><label class="fl">團體人數</label><input class="fi" type="number" min="1" id="af-gsize" value="1"></div></div>
+  <input type="hidden" id="af-duration" value="50">
+  <input type="hidden" id="af-gsize" value="1">
   <div class="fg"><label class="fl">治療內容</label><input class="fi" id="af-note" placeholder="如：精細動作訓練"></div>
   <div class="fg"><label class="fl">重複設定</label>
     <select class="fsel" id="af-recurring" onchange="toggleRecurringEnd()">
@@ -1398,7 +1408,6 @@ function openEditApptModal(id){
     <div class="fg"><label class="fl">日期</label><input class="fi" type="date" id="af-date" value="${a.date}" onchange="autoFillFee()"></div>
     <div class="fg"><label class="fl">時間</label><input class="fi" type="time" id="af-time" value="${a.time}"></div>
   </div>
-  <div class="frow">
     <div class="fg"><label class="fl">課程類型</label>
       <select class="fsel" id="af-type" onchange="toggleGroupSize();autoFillFee()">
         <option value="individual"${a.type==='individual'?' selected':''}>👤 個別課</option>
@@ -1407,13 +1416,7 @@ function openEditApptModal(id){
         <option value="assess_follow"${a.type==='assess_follow'?' selected':''}>🔬 追蹤評估</option>
       </select>
     </div>
-    <div class="fg" id="groupSizeWrap" style="display:${a.type==='group'?'block':'none'}"><label class="fl">人數</label>
-      <select class="fsel" id="af-gsize" onchange="autoFillFee()">
-        <option value="2"${a.groupSize===2?' selected':''}>2人班</option>
-        <option value="3"${a.groupSize===3?' selected':''}>3人班</option>
-      </select>
-    </div>
-  </div>
+  <input type="hidden" id="af-gsize" value="${a.groupSize||1}">
   <div class="fg"><label class="fl">費用（元）</label><input class="fi" type="number" id="af-fee" value="${a.fee}"></div>
   <div class="fg"><label class="fl">治療內容</label><input class="fi" id="af-note" value="${a.note||''}"></div>
   <div class="fg"><label class="fl">狀態</label>
