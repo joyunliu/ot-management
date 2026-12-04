@@ -4,9 +4,14 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
  h.tables.個案.push(['c2','測試乙','2024-01-31','','','','','',0,'pending','#E8A87C','','','']);
  h.tables.預約.push(['old','c1','2026-12-04','14:00',60,110000,'不應複製的歷史內容','done','individual',1,'day','once','']);
  const {default:handler}=await import('../api/bridge.js');
- const savedFetch=global.fetch;
+ const savedFetch=global.fetch;let nextLoadGate=null,failNextLoad=false;const releaseLoads=[];
  process.env.OT_BACKEND_URL='https://isolated-backend.invalid';process.env.OT_BACKEND_SECRET='test-only-secret';
- global.fetch=async(url,options)=>{assert.equal(url,process.env.OT_BACKEND_URL);return {ok:true,json:async()=>h.post(JSON.parse(options.body))};};
+ global.fetch=async(url,options)=>{
+  assert.equal(url,process.env.OT_BACKEND_URL);const body=JSON.parse(options.body);
+  if(body.action==='load'&&nextLoadGate){const gate=nextLoadGate;nextLoadGate=null;await gate;}
+  if(body.action==='load'&&failNextLoad){failNextLoad=false;return {ok:true,json:async()=>({error:'測試同步失敗',status:503})};}
+  return {ok:true,json:async()=>h.post(body)};
+ };
  const server=http.createServer(async(req,res)=>{
   if(req.url==='/api/bridge'){
    let raw='';for await(const chunk of req)raw+=chunk;req.body=JSON.parse(raw);res.status=n=>(res.statusCode=n,res);res.json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));};await handler(req,res);return;
@@ -36,19 +41,24 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.evaluate(()=>{multiMonth='2027-01';renderMultiCalendar();});
    await page.getByRole('button',{name:'2027-01-11',exact:true}).click();await page.getByRole('button',{name:'下月 ›',exact:true}).click();await page.getByRole('button',{name:'2027-02-08',exact:true}).click();
    assert.equal(await page.evaluate(()=>selectedApptDates.size),2);
+   let releaseLoad;nextLoadGate=new Promise(resolve=>{releaseLoad=resolve;releaseLoads.push(resolve);});
    await page.getByRole('button',{name:'一鍵新增預約',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#batch-result').textContent.includes('新增成功'));
    assert.match(await page.locator('#batch-result').textContent(),/略過 \d+ 筆/);
    assert.equal(new Set(h.tables.預約.slice(1).map(r=>r[0])).size,h.tables.預約.length-1);
    await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
    assert.match(await page.locator('#toast').textContent(),/新增成功/);
+   assert.equal(await page.evaluate(()=>batchBusy),true); // Full reload is still held.
+   releaseLoad();await page.waitForFunction(()=>!batchBusy);
    // A successful single appointment closes as well.
    await page.evaluate(()=>openApptModal('c1'));await page.fill('#af-date','2027-03-08');
    await page.click('#batch-submit');await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
+   await page.waitForFunction(()=>!batchBusy);
    // An all-duplicate submission closes, with skipped dates still visible in the toast.
    await page.evaluate(()=>openApptModal('c1'));await page.fill('#af-date','2027-03-08');
    await page.click('#batch-submit');await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
    assert.match(await page.locator('#toast').textContent(),/新增成功 0 筆，略過 1 筆/);
    assert.match(await page.locator('#toast').textContent(),/2027-03-08/);
+   await page.waitForFunction(()=>!batchBusy);
    // A partial conflict keeps only the failed date selected and allows safe retry.
    await page.evaluate(()=>openApptModal('c1'));await page.fill('#af-time','14:10');await page.selectOption('#af-recurring','multiple');
    await page.evaluate(()=>{selectedApptDates=new Set(['2027-01-11','2027-01-12']);renderMultiCalendar();});
@@ -57,10 +67,18 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    assert.deepEqual(await page.evaluate(()=>[...selectedApptDates]),['2027-01-11']);
    await page.check('#af-allow-conflicts');await page.click('#batch-submit');
    await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
+   await page.waitForFunction(()=>!batchBusy);
+   // A successful write must not be reported as a failed creation if reload fails.
+   await page.evaluate(()=>openApptModal('c1'));await page.fill('#af-date','2027-04-05');failNextLoad=true;
+   await page.click('#batch-submit');await page.waitForFunction(()=>!batchBusy);
+   assert.equal(await page.locator('#modal-appt').evaluate(el=>el.classList.contains('open')),false);
+   assert.match(await page.locator('#toast').textContent(),/資料同步未完成/);
+   assert.equal(h.tables.預約.filter(r=>r[2]==='2027-04-05').length,1);
+   await page.evaluate(async()=>{await loadAll({interactive:false});render();});
    await page.click('#bn-dashboard');await page.waitForTimeout(350);await page.screenshot({path:`/tmp/ot-management-preview-${viewport.width}.png`,fullPage:true});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
    await page.getByRole('button',{name:'登出',exact:true}).click();await page.locator('#pwd-screen').waitFor({state:'visible'});assert.deepEqual(errors,[]);
    await context.close();h.advance(60000);
   }
- }finally{await browser.close();await new Promise(resolve=>server.close(resolve));global.fetch=savedFetch;}
+ }finally{releaseLoads.forEach(release=>release());await browser.close();await new Promise(resolve=>server.close(resolve));global.fetch=savedFetch;}
 });

@@ -1343,7 +1343,7 @@ function copyAppointment(id){
  document.getElementById('ma-title').textContent='複製預約：請選擇新日期';
 }
 async function submitAppt(){
- if(batchBusy)return;
+ if(batchBusy){toast('預約儲存／同步中，請稍候');return;}
  const caseId=document.getElementById('af-case').value,date=document.getElementById('af-date').value,mode=document.getElementById('af-recurring').value;
  let dates=mode==='multiple'?[...selectedApptDates].sort():[date];
  if(!caseId||!dates.length||dates.some(d=>!OT.parseDate(d))){toast('請選擇個案和有效日期');return;}
@@ -1356,14 +1356,25 @@ async function submitAppt(){
  if(dates.length>366){toast('每次最多新增 366 筆預約');return;}
  const appointment={caseId,time:document.getElementById('af-time').value,duration:+document.getElementById('af-duration').value,fee:+document.getElementById('af-fee').value,note:document.getElementById('af-note').value,type:document.getElementById('af-type').value,groupSize:+document.getElementById('af-gsize').value||1,timeSlot:document.getElementById('af-slot').value};
  batchBusy=true;const button=document.getElementById('batch-submit');button.disabled=true;
+ let savedResult=null;
  try{
   const result=await api('batchAppointments',{requestId:crypto.randomUUID(),appointment,dates,allowConflicts:document.getElementById('af-allow-conflicts').checked});
+  savedResult=result;
   const r=document.getElementById('batch-result');
   r.textContent=`新增成功 ${result.created.length} 筆，略過 ${result.skipped.length} 筆，失敗 ${result.failed.length} 筆。`+(result.skipped.length?` 重複日期：${result.skipped.join('、')}。`:'')+result.failed.map(f=>`${f.date}：${f.reason}`).join('；');
   if(mode==='multiple'){for(const a of result.created)selectedApptDates.delete(a.date);for(const d of result.skipped)selectedApptDates.delete(d);renderMultiCalendar();}
+  const complete=!result.failed.length&&!result.conflicts.length;
+  if(complete){closeModal('modal-appt');toast(r.textContent+' 正在同步行事曆與收入…',8000);}
   await loadAll({interactive:false});render();
-  if(!result.failed.length&&!result.conflicts.length){closeModal('modal-appt');toast(r.textContent,result.skipped.length?8000:4500);}
- }catch(e){document.getElementById('batch-result').textContent=e.message+'；請同步後重試，後端會略過已建立的預約。';}
+  if(complete)toast(r.textContent,result.skipped.length?8000:4500);
+ }catch(e){
+  const r=document.getElementById('batch-result');
+  if(savedResult){
+   const message='預約結果已確認，但資料同步未完成；請稍後按「同步」。'+e.message;
+   if(r)r.textContent+=' '+message;
+   toast(message,8000);
+  }else if(r){r.textContent=e.message+'；請同步後重試，後端會略過已建立的預約。';}
+ }
  finally{batchBusy=false;button.disabled=false;}
 }
 
