@@ -12,6 +12,8 @@
 /* System fonts - no external loading needed */
 </style>
 <script src="shared/domain.js"></script>
+<script src="shared/clinical.js"></script>
+<link rel="stylesheet" href="phase2.css">
 <style>
 :root{
   --bg:#F7F4EF;--card:#fff;--sage:#7BAF8E;--sage-d:#4E8A65;--sage-l:#D4EAD9;
@@ -163,6 +165,7 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
     <button class="bn active" onclick="nav('dashboard')" id="bn-dashboard"><span class="ic">🏠</span>總覽</button>
     <button class="bn" onclick="nav('cases')" id="bn-cases"><span class="ic">👧</span>個案</button>
     <button class="bn" onclick="nav('calendar')" id="bn-calendar"><span class="ic">📅</span>行事曆</button>
+    <button class="bn" onclick="nav('activities')" id="bn-activities"><span class="ic">🧩</span>活動庫</button>
     <button class="bn" onclick="nav('income')" id="bn-income"><span class="ic">💰</span>收入</button>
     <button class="bn" onclick="nav('settings')" id="bn-settings"><span class="ic">⚙️</span>設定</button>
   </nav>
@@ -375,6 +378,7 @@ async function loadAll(opts={}){
   const interactive = opts.interactive!==false; // true = 手動同步/初次載入, false = 背景自動同步
   const result=await api('load');
   tableVersions=result.versions;
+  p2SetData(result.clinical||null,result.clinicalRevision||null);
   const {cases,appts,goals,notes,assessments,milestones,settings,initialAssessments}=result.tables;
   const newData={
     cases:cases.map(r=>({id:r[0],name:r[1]||'',dob:r[2]||'',gender:r[3]||'',diagnosis:r[4]||'',diagOther:r[5]||'',guardian:r[6]||'',phone:r[7]||'',sessions:+r[8]||0,status:r[9]||'active',color:r[10]||COLORS[0],note:r[11]||'',enrolled:r[12]||'',deferred:r[13]||''})),
@@ -462,6 +466,7 @@ async function writeSheetRows(sheet,lastCol,rows){
  const key=keys[sheet];
  const result=await api('save',{table:key,revision:tableVersions[key],rows,allowConflicts:document.getElementById('af-edit-allow-conflicts')?.checked===true});
  tableVersions[key]=result.revision;
+ if(result.clinical)p2SetData(result.clinical,result.clinicalRevision);
 }
 async function saveTable(key,sheet,lastCol,label,arr,mapRow,syncKey){
  return queuedSave(key,async()=>{
@@ -665,6 +670,7 @@ function render(){
     case'dashboard':m.innerHTML=renderDashboard();break;
     case'cases':m.innerHTML=renderCases();break;
     case'calendar':m.innerHTML=renderCalendar();break;
+    case'activities':m.innerHTML=p2RenderActivities();break;
     case'income':m.innerHTML=renderIncome();break;
     case'settings':m.innerHTML=renderSettings();break;
   }
@@ -771,7 +777,7 @@ function selectCase(id){currentCase=DB.cases.find(c=>c.id===id);currentCaseTab='
 // ══════════════════════════════════════════════════
 // CASE DETAIL
 // ══════════════════════════════════════════════════
-function renderCaseDetail(){
+function renderLegacyCaseDetail(sectionOnly=false){
   const c=currentCase;
   const cA=DB.appts.filter(a=>a.caseId===c.id).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
   const cG=DB.goals.filter(g=>g.caseId===c.id);
@@ -920,6 +926,7 @@ function renderCaseDetail(){
     </div>`).join('')}</div>`;
   }
  
+  if(sectionOnly)return body;
   return`
   <button class="back-btn" onclick="if(caseDetailReturnNav==='dashboard'){nav('dashboard');}else{currentCase=null;render();}">← ${caseDetailReturnNav==='dashboard'?'返回總覽':'返回列表'}</button>
   <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px">
@@ -2663,7 +2670,7 @@ async function verifyCode(){
  catch(e){loginError(e.message);}finally{loginBusy=false;}
 }
 async function logout(){try{await api('logout');}catch(e){toast(e.message);return;}clearLocalData();showLogin();}
-function clearLocalData(){for(const k of Object.keys(localStorage))if(k==='ot_db_cache'||k.startsWith('ot_note_draft'))localStorage.removeItem(k);}
+function clearLocalData(){p2SetData(null,null);for(const k of Object.keys(localStorage))if(k==='ot_db_cache'||k.startsWith('ot_note_draft'))localStorage.removeItem(k);}
 async function manageDevices(){
  try{const {sessions}=await api('sessions');document.getElementById('ma-title').textContent='登入裝置';document.getElementById('ma-body').innerHTML=sessions.map(s=>`<div class="card-row"><span>${new Date(s.created).toLocaleString('zh-TW',{timeZone:'Asia/Taipei'})}${s.current?'（目前裝置）':''}</span><button class="btn btn-border btn-sm" onclick="revokeDevice('${s.id}',${s.current})">撤銷</button></div>`).join('');openModal('modal-appt');}catch(e){toast(e.message);}
 }
@@ -2718,7 +2725,8 @@ async function syncInBackground(){
 }
 let lastDisplayDate=OT.today();
 setInterval(()=>{const date=OT.today();if(date!==lastDisplayDate){lastDisplayDate=date;if(document.getElementById('app').style.display!=='none')render();}},30000);
-restoreLogin();
 </script>
+<script src="phase2.js"></script>
+<script>restoreLogin();</script>
 </body>
 </html>
