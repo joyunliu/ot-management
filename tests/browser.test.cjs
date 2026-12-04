@@ -18,6 +18,7 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),headless:true,args:['--no-sandbox']});
  try{
   for(const viewport of [{width:1280,height:900},{width:390,height:844}]){
+   h.tables.預約.splice(2);h.tables.個案[1][8]=0;
    const context=await browser.newContext({viewport,timezoneId:'America/Los_Angeles'});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
    await page.goto('http://localhost:3031');await page.locator('#pwd-screen').waitFor({state:'visible'});
    assert.equal(await page.evaluate(async()=>{const r=await fetch('/api/bridge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'load'})});return r.status;}),401);
@@ -38,8 +39,25 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.getByRole('button',{name:'一鍵新增預約',exact:true}).click();await page.waitForFunction(()=>document.querySelector('#batch-result').textContent.includes('新增成功'));
    assert.match(await page.locator('#batch-result').textContent(),/略過 \d+ 筆/);
    assert.equal(new Set(h.tables.預約.slice(1).map(r=>r[0])).size,h.tables.預約.length-1);
-   await page.evaluate(()=>closeModal('modal-appt'));
-   await page.click('#bn-dashboard');await page.waitForTimeout(350);await page.screenshot({path:`/workspace/ot-management/docs/preview-${viewport.width}.png`,fullPage:true});
+   await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
+   assert.match(await page.locator('#toast').textContent(),/新增成功/);
+   // A successful single appointment closes as well.
+   await page.evaluate(()=>openApptModal('c1'));await page.fill('#af-date','2027-03-08');
+   await page.click('#batch-submit');await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
+   // An all-duplicate submission closes, with skipped dates still visible in the toast.
+   await page.evaluate(()=>openApptModal('c1'));await page.fill('#af-date','2027-03-08');
+   await page.click('#batch-submit');await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
+   assert.match(await page.locator('#toast').textContent(),/新增成功 0 筆，略過 1 筆/);
+   assert.match(await page.locator('#toast').textContent(),/2027-03-08/);
+   // A partial conflict keeps only the failed date selected and allows safe retry.
+   await page.evaluate(()=>openApptModal('c1'));await page.fill('#af-time','14:10');await page.selectOption('#af-recurring','multiple');
+   await page.evaluate(()=>{selectedApptDates=new Set(['2027-01-11','2027-01-12']);renderMultiCalendar();});
+   await page.click('#batch-submit');await page.waitForFunction(()=>!batchBusy&&document.getElementById('batch-result').textContent.includes('失敗 1 筆'));
+   assert.equal(await page.locator('#modal-appt').evaluate(el=>el.classList.contains('open')),true);
+   assert.deepEqual(await page.evaluate(()=>[...selectedApptDates]),['2027-01-11']);
+   await page.check('#af-allow-conflicts');await page.click('#batch-submit');
+   await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
+   await page.click('#bn-dashboard');await page.waitForTimeout(350);await page.screenshot({path:`/tmp/ot-management-preview-${viewport.width}.png`,fullPage:true});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
    await page.getByRole('button',{name:'登出',exact:true}).click();await page.locator('#pwd-screen').waitFor({state:'visible'});assert.deepEqual(errors,[]);
    await context.close();h.advance(60000);
