@@ -5,7 +5,7 @@
 1. 在 Google Cloud 的服務帳號「金鑰」中撤銷原先公開的金鑰。新後端使用 Apps Script 擁有者授權，不需要另發服務帳號私鑰。舊私鑰仍在公開 Git 歷史中，刪除目前檔案無法撤銷它。請另外處理歷史清理與舊部署內容。
 2. 確認已連接 Drive 帳號及備份目的地，完成私人試算表副本並核對。備份不得公開分享。正式來源的個案、預約、治療紀錄與收入不能用測試資料驗證。
 3. 為隔離測試試算表建立新的 Apps Script 專案，貼入 `backend/Code.gs`；將 `shared/domain.js` 原樣貼成另一個 Apps Script 檔案 `Domain.gs`。在專案設定中顯示資訊清單，使用 `backend/appsscript.json`。時區 Asia/Taipei。請勿覆寫尚未取得原始碼的舊備份 Script。
-4. 在 Script Properties 設定：`OT_SHEET_ID`（先用測試副本）、`OT_ALLOWED_EMAILS`（JSON Email 陣列）、`OT_PROXY_SECRET`（用密碼管理器或 `openssl rand -hex 32` 產生）。不要把值提交至 Git。授權 Email 依本次使用者確認設定。
+4. 在左側「服務」新增 Google Sheets API（v4，識別碼 Sheets），確認對應 Google Cloud 專案的 Sheets API 已啟用；資訊清單已附此服務依賴。然後在 Script Properties 設定：`OT_SHEET_ID`（先用測試副本）、`OT_ALLOWED_EMAILS`（JSON Email 陣列）、`OT_PROXY_SECRET`（用密碼管理器或 `openssl rand -hex 32` 產生）。不要把值提交至 Git。授權 Email 依本次使用者確認設定。
 5. 擁有者在 Apps Script 執行 `backupAndEnableWrites()`，允許 Sheets、私人 Drive 副本、寄信及外部請求權限。此函式僅複製來源，成功後設定 `OT_BACKUP_READY`；未設定前資料 API 只讀。請先檢查備份的檔案 ID、擁有權與分享狀態。
 6. 部署新的 Apps Script Web App，以擁有者身分執行。若使用「任何人」執行權限，所有請求仍必須有 Vercel 後端代理密鑰，前端不直接呼叫此網址；每個資料操作再驗證伺服器端登入憑證。將部署 URL 放進 Vercel 的 `OT_BACKEND_URL`，相同代理密鑰放進 `OT_BACKEND_SECRET`。Apps Script 使用 MailApp，受免費寄信額度限制；不引入付費訂閱。
 7. Vercel 設定 `OT_APP_ORIGIN` 為實際網站 origin（例如正式網站的 https 網域，沒有路徑、尾端斜線或查詢字串）。原 `GEMINI_API_KEY` 保留後端設定。預覽環境與正式環境使用各自的 origin 和 Script 部署／資料副本，不能共用正式測試資料。
