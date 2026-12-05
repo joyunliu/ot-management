@@ -1,6 +1,7 @@
 /* Development only: in-memory fictional data, real bridge/session/command code.
  * Never deploy this server as the production API or connect it to real records. */
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{harness}=require('../tests/support.cjs'),C=require('../shared/clinical.js'),crypto=require('node:crypto');
+const inlineScripts=['shared/domain.js','shared/clinical.js','phase2.js'];
 const allowed=new Set(['index.html','phase2.js','phase2.css','shared/domain.js','shared/clinical.js']);
 function createPreview({port=3000,host='0.0.0.0',origin,showTestCode=true}={}){
  const h=harness();h.enableClinical();
@@ -19,14 +20,26 @@ function createPreview({port=3000,host='0.0.0.0',origin,showTestCode=true}={}){
  let handler;const server=http.createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
   try{
-   if(req.url==='/__test/code'&&showTestCode){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({code:h.mails.at(-1)?.body.match(/\d{6}/)?.[0]||''}));return;}
-   if(req.url==='/api/bridge'){
+   const requestPath=new URL(req.url,'http://localhost').pathname;
+   if(requestPath==='/__test/login'&&showTestCode){
+    if(req.method!=='POST'){res.writeHead(405).end();return;}
+    const {checkOrigin,token,hash,cookie}=await import('../lib/backend.js');
+    try{checkOrigin(req);}catch(e){res.writeHead(e.status||403,{'Content-Type':'application/json'}).end(JSON.stringify({error:e.message}));return;}
+    const session=token();h.data.set('session:'+hash(session),JSON.stringify({email:'tester@example.invalid',created:Date.now(),id:crypto.randomUUID()}));cookie(res,session);res.setHeader('Content-Type','application/json');res.end(JSON.stringify({ok:true}));return;
+   }
+   if(requestPath==='/__test/code'&&showTestCode){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({code:h.mails.at(-1)?.body.match(/\d{6}/)?.[0]||''}));return;}
+   if(requestPath==='/api/bridge'){
     let raw='';for await(const chunk of req){raw+=chunk;if(raw.length>2000000){res.writeHead(413).end();return;}}
     req.body=JSON.parse(raw||'{}');res.status=n=>(res.statusCode=n,res);res.json=v=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));};handler??=(await import('../api/bridge.js')).default;await handler(req,res);return;
    }
-   const file=req.url==='/'?'index.html':req.url.slice(1);if(!allowed.has(file)){res.writeHead(404).end();return;}
+   const file=requestPath==='/'?'index.html':requestPath.slice(1);if(!allowed.has(file)){res.writeHead(404).end();return;}
    let content=fs.readFileSync(path.join(__dirname,'..',file));res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');
-   if(file==='index.html'&&showTestCode){content=content.toString().replace('<body>','<body><div style="padding:8px;background:#FBF0D3;text-align:center;font-size:12px">第二階段隔離測試｜僅含虛構資料｜重新啟動會重設</div>').replace(/<\/body>\s*<\/html>\s*$/,`<script>document.getElementById('login-email').value='tester@example.invalid';document.getElementById('send-code').insertAdjacentHTML('afterend','<button class="btn btn-border btn-full" id="test-fill-code">填入測試驗證碼（免收信）</button>');document.getElementById('test-fill-code').onclick=async()=>{const r=await fetch('/__test/code');const d=await r.json();document.getElementById('login-code').value=d.code;if(!d.code)toast('請先按寄送驗證碼');};</script></body></html>`);}
+   if(file==='index.html'&&showTestCode){
+    content=content.toString().replace('<body>','<body><div style="padding:8px;background:#FBF0D3;text-align:center;font-size:12px">第二階段隔離測試｜僅含虛構資料｜重新啟動會重設</div>');
+    // A complete HTML response avoids independently cached/authenticated script requests.
+    inlineScripts.forEach(file=>{content=content.replace('<script src="'+file+'"></script>',()=>'<script>'+fs.readFileSync(path.join(__dirname,'..',file),'utf8')+'</script>');});
+    content=content.replace(/<\/body>\s*<\/html>\s*$/,()=>'<script>'+fs.readFileSync(path.join(__dirname,'preview-login.js'),'utf8')+'</script></body></html>');
+   }
    res.end(content);
   }catch(e){res.statusCode=500;res.end('隔離測試服務發生錯誤');}
  });
