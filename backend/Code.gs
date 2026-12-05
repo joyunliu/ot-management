@@ -123,7 +123,7 @@ function writeStatusPatches(patches,spreadsheet){
 }
 function setAppointmentStatus(q,spreadsheet){
  if(typeof q.id!=='string'||!q.id||!['upcoming','done'].includes(q.status))fail('預約狀態格式錯誤');
- var rows=read('appts',spreadsheet);assertIds(rows);var beforeRevision=revision(rows);
+ var rows=spreadsheet?releaseFreshRows(spreadsheet,{appts:TABLES.appts}).appts.map(function(r){return r.map(String);}):read('appts');assertIds(rows);var beforeRevision=revision(rows);
  var index=rows.findIndex(function(r){return r[0]===q.id;});if(index<0)fail('預約不存在',404);
  // An explicit status assignment overwrites this ID's status under the lock.
  // Unrelated table changes must not require the user to synchronize first.
