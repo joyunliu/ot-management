@@ -371,6 +371,8 @@ async function api(action,body={}){
 async function initSheets(){await api('session');}
 async function backupDeletedNoteToTrash(note){await api('backupNote',{note});}
 
+function parseAppointmentRows(appts){return appts.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',time:r[3]||'',duration:+r[4]||50,fee:+r[5]||0,note:r[6]||'',status:r[7]||'upcoming',type:r[8]||'individual',groupSize:+r[9]||1,timeSlot:r[10]||'weekday',recurring:r[11]||'once',recurringId:r[12]||''}));}
+
 async function loadAll(opts={}){
   const interactive = opts.interactive!==false; // true = 手動同步/初次載入, false = 背景自動同步
   const result=await api('load');
@@ -378,7 +380,7 @@ async function loadAll(opts={}){
   const {cases,appts,goals,notes,assessments,milestones,settings,initialAssessments}=result.tables;
   const newData={
     cases:cases.map(r=>({id:r[0],name:r[1]||'',dob:r[2]||'',gender:r[3]||'',diagnosis:r[4]||'',diagOther:r[5]||'',guardian:r[6]||'',phone:r[7]||'',sessions:+r[8]||0,status:r[9]||'active',color:r[10]||COLORS[0],note:r[11]||'',enrolled:r[12]||'',deferred:r[13]||''})),
-    appts:appts.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',time:r[3]||'',duration:+r[4]||50,fee:+r[5]||0,note:r[6]||'',status:r[7]||'upcoming',type:r[8]||'individual',groupSize:+r[9]||1,timeSlot:r[10]||'weekday',recurring:r[11]||'once',recurringId:r[12]||''})),
+    appts:parseAppointmentRows(appts),
     goals:goals.map(r=>({id:r[0],caseId:r[1],area:r[2]||'',goal:r[3]||'',target:r[4]||'',progress:+r[5]||0,status:r[6]||'active'})),
     notes:notes.map(r=>({id:r[0],caseId:r[1],date:r[2]||'',attendance:r[3]||'present',soapS:r[4]||'',soapO:r[5]||'',soapA:r[6]||'',soapP:r[7]||'',activities:r[8]||'',parentNote:r[9]||'',therapist:r[10]||''})),
     assessments:assessments.map(r=>({id:r[0],caseId:r[1],tool:r[2]||'',date:r[3]||'',scores:r[4]||'',percentiles:r[5]||'',subtestResults:r[6]||'',notes:r[7]||'',recommendations:r[8]||''})),
@@ -1401,7 +1403,7 @@ async function toggleApptStatus(id){
  try{
   await queuedSave('appts',async()=>{
    const result=await api('setAppointmentStatus',{id,beforeStatus,status,revision:tableVersions.appts});
-   tableVersions.appts=result.revision;a.status=result.status;
+   if(Array.isArray(result.appts)){DB.appts=parseAppointmentRows(result.appts);tableVersions.appts=result.apptsRevision;}else{a.status=result.status;tableVersions.appts=result.revision;}
   });
   toast('已更新');render();
  }catch(e){toast(e.message==='不支援的操作'?'狀態更新後端尚未更新，請先更新後端版本。':e.message);}
