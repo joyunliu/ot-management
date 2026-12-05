@@ -6,3 +6,5 @@
 - 後端、環境變數與回復方式：[docs/SETUP.md](docs/SETUP.md)
 
 測試：`npm install`，必要時執行 `npx playwright install chromium`，再執行 `npm test`。正式資料不能用作測試資料。
+
+第二階段隔離測試版的功能、資料表、驗證範圍與尚待完成事項：[docs/PHASE2.md](docs/PHASE2.md)。正式版尚未包含此階段。
