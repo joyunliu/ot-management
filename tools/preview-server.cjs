@@ -2,7 +2,7 @@
  * Never deploy this server as the production API or connect it to real records. */
 const http=require('node:http'),fs=require('node:fs'),path=require('node:path'),{harness}=require('../tests/support.cjs'),C=require('../shared/clinical.js'),crypto=require('node:crypto');
 const inlineScripts=['shared/domain.js','shared/clinical.js','phase2.js'];
-const allowed=new Set(['index.html','phase2.js','phase2.css','shared/domain.js','shared/clinical.js']);
+const allowed=new Set(['index.html','phase2.js','phase2.css','ui.css','shared/domain.js','shared/clinical.js']);
 function createPreview({port=3000,host='0.0.0.0',origin,showTestCode=true}={}){
  const h=harness();h.enableClinical();
  h.tables.個案[1]=['c1','測試小安','2021-12-05','female','','','','',0,'active','#7BAF8E','虛構個案，僅供功能測試','',''];

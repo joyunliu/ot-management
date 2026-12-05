@@ -2,11 +2,11 @@
 <html lang="zh-TW">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="OT管理">
-<meta name="theme-color" content="#2C3E50">
+<meta name="theme-color" content="#527D75">
 <title>兒童職能治療管理系統</title>
 <style>
 /* System fonts - no external loading needed */
@@ -17,7 +17,7 @@
 <style>
 :root{
   --bg:#F7F4EF;--card:#fff;--sage:#7BAF8E;--sage-d:#4E8A65;--sage-l:#D4EAD9;
-  --peach:#E8A87C;--peach-l:#FAE8D8;--navy:#2C3E50;--navy-l:#546E7A;
+  --peach:#E8A87C;--peach-l:#FAE8D8;--navy:#527D75;--navy-l:#546E7A;
   --lav:#9B8EC4;--lav-l:#EAE7F5;--gold:#D4A843;--gold-l:#FBF0D3;
   --red:#E07070;--red-l:#FDECEC;--border:#E8E3D9;--muted:#8A9099;
   --teal:#5BA4A4;--teal-l:#DFF0F0;
@@ -91,7 +91,7 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 .cell.sel .cnum{color:#fff;font-weight:700}
 .cnum{font-size:11px;color:var(--navy)}.cell.today .cnum{color:var(--sage-d);font-weight:700}
 .cdots{display:flex;flex-wrap:wrap;gap:2px;margin-top:2px}
-.cdot{width:6px;height:6px;border-radius:50%}.cell.sel .cdot{background:rgba(255,255,255,.7)!important}
+.cdot{width:6px;height:6px;border-radius:50%}.cell.sel .cdot{box-shadow:0 0 0 1px rgba(255,255,255,.65)}
 .inc-bars{display:flex;align-items:flex-end;gap:4px;height:100px}
 .ib-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px}
 .ib{width:100%;border-radius:3px 3px 0 0;transition:height .4s;min-height:2px}
@@ -139,6 +139,7 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 .fee-row{display:grid;grid-template-columns:auto 1fr 1fr;gap:8px;align-items:center;margin-bottom:8px}
 .fee-label{font-size:13px;color:var(--navy);font-weight:600}
 </style>
+<link rel="stylesheet" href="ui.css">
 </head>
 <body>
 <div id="pwd-screen" style="position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:9999;flex-direction:column;gap:16px">
@@ -692,7 +693,7 @@ function renderDashboard(){
   const avgP=aG.length?Math.round(aG.reduce((s,g)=>s+g.progress,0)/aG.length):0;
   const upcoming=DB.appts.filter(a=>a.status==='upcoming').sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)).slice(0,4);
   return`
-  <div class="ptitle">今日總覽 ✨</div>
+  <div class="ptitle">今日總覽</div>
   <div class="psub">${now.toLocaleDateString('zh-TW',{year:'numeric',month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Taipei'})}</div>
   <div class="stat-grid">
     <div class="stat" style="background:var(--sage-l)"><div class="stat-ic">👧</div><div class="stat-v" style="color:var(--sage-d)">${active.length}<span style="font-size:13px;font-weight:400;margin-left:2px">位</span></div><div class="stat-l">目前治療中個案數</div></div>
@@ -782,7 +783,7 @@ function selectCase(id){currentCase=DB.cases.find(c=>c.id===id);currentCaseTab='
 function renderLegacyCaseDetail(sectionOnly=false){
   const c=currentCase;
   const cA=DB.appts.filter(a=>a.caseId===c.id).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
-  const cG=DB.goals.filter(g=>g.caseId===c.id);
+  const cG=DB.goals.filter(g=>g.caseId===c.id&&g.status!=='deleted');
   const cN=DB.notes.filter(n=>n.caseId===c.id).sort((a,b)=>b.date.localeCompare(a.date));
   const cAs=DB.assessments.filter(a=>a.caseId===c.id).sort((a,b)=>b.date.localeCompare(a.date));
   const cM=DB.milestones.filter(m=>m.caseId===c.id).sort((a,b)=>b.date.localeCompare(a.date));
@@ -954,14 +955,14 @@ function renderCalendar(){
     const key=fmt(d),has=aMap[key]||[],isT=d===today.getDate()&&calMonth===today.getMonth()&&calYear===today.getFullYear(),isSel=calSel===d;
     cells+=`<div class="cell${isT?' today':''}${isSel?' sel':''}" onclick="calSel=${isSel?'null':d};render()">
       <div class="cnum">${d}</div>
-      <div class="cdots">${has.slice(0,4).map(a=>`<div class="cdot" style="background:${caseColor(a.caseId)}"></div>`).join('')}</div>
+      <div class="day-count">${has.length?has.length+' 堂':''}</div><div class="cdots">${has.slice(0,4).map(a=>`<div class="cdot" style="background:${caseColor(a.caseId)}"></div>`).join('')}</div>
     </div>`;
   }
   let selDetail='';
   if(calSel){
     const key=fmt(calSel),dA=aMap[key]||[];
     selDetail=`<div class="card" style="margin-top:12px">
-      <div class="stitle">📋 ${calMonth+1}月${calSel}日</div>
+      <div class="stitle">📋 ${calMonth+1}月${calSel}日 · ${dA.length} 堂</div>
       ${dA.length===0?'<div style="color:var(--muted);font-size:13px">當天沒有預約</div>':dA.sort((a,b)=>a.time.localeCompare(b.time)).map(a=>`
       <div class="card-row" data-calendar-appt="${a.id}" style="flex-wrap:wrap;row-gap:8px">
       <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;cursor:pointer" onclick="navToCase('${a.caseId}')">
@@ -2370,11 +2371,12 @@ function buildInitialReportHTML(c, d){
     h2{text-align:center;font-size:12pt;margin-top:0}
     table{width:100%;border-collapse:collapse;margin-bottom:12px}
     td,th{border:1px solid #333;padding:4px 6px;vertical-align:top;font-size:10pt}
-    .sec-head{background:#2C3E50;color:white;font-weight:bold;padding:5px 8px;font-size:11pt}
+    .sec-head{background:#527D75;color:white;font-weight:bold;padding:5px 8px;font-size:11pt}
     .label{background:#f0f0f0;font-weight:600;white-space:nowrap;width:90px;font-size:9.5pt}
     .note-field{color:#555;font-style:italic}
     @media print{body{margin:10mm} @page{size:A4;margin:15mm}}
-  </style></head><body>
+  </style><link rel="stylesheet" href="ui.css">
+</head><body>
   <h1>禾森職能治療所</h1>
   <h2>個案初評報告</h2>
   <table>
@@ -2520,14 +2522,15 @@ function doExportNotes(caseId){
     h1{text-align:center;font-size:16pt;margin-bottom:4px}
     h2{text-align:center;font-size:10.5pt;color:#555;margin-top:0;margin-bottom:18px;font-weight:400}
     .note{margin-bottom:18px;page-break-inside:avoid}
-    .date{font-size:13pt;font-weight:700;color:#2C3E50;margin-bottom:8px;border-bottom:1px solid #999;padding-bottom:4px}
+    .date{font-size:13pt;font-weight:700;color:#527D75;margin-bottom:8px;border-bottom:1px solid #999;padding-bottom:4px}
     .goals{background:#f3f7f3;border:1px solid #d8e8d8;padding:8px 10px;margin-bottom:8px;line-height:1.6}
     .activity{border:1px solid #ddd;padding:8px 10px;margin:8px 0;border-radius:6px}
     .activity-title{font-weight:700;margin-bottom:5px}
     .row{line-height:1.7;margin:4px 0}
     .label{font-weight:700}
     @media print{body{margin:12mm} @page{size:A4;margin:15mm}}
-  </style></head><body>
+  </style><link rel="stylesheet" href="ui.css">
+</head><body>
   <h1>治療紀錄 — ${c.name}</h1>
   <h2>${from} 至 ${to} · 共 ${notes.length} 筆</h2>
   ${notes.map(n=>{
