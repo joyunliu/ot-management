@@ -83,7 +83,7 @@ function dispatch(q){
   if(q.table!=='settings'){assertIds(old);assertIds(rows);}
   if(q.table==='appts'){
    var patches=legacyStatusPatches(old,rows);
-   if(patches&&patches.length){writeStatusPatches(patches);return {revision:revision(read('appts'))};}
+   if(patches&&patches.length){writeStatusPatches(patches);patches.forEach(function(p){old[p.index][7]=p.status;});return {revision:revision(old)};}
    var existing={};old.forEach(function(r){existing[r[0]]=r;});
    rows.forEach(function(r){
     if(!existing[r[0]])fail('請使用新增預約功能');
@@ -110,13 +110,18 @@ function writeStatusPatches(patches){
  var sh=sheet('appts');atomicWrite(patches.map(function(p){return {updateCells:{range:{sheetId:sh.getSheetId(),startRowIndex:p.index+1,endRowIndex:p.index+2,startColumnIndex:7,endColumnIndex:8},rows:[cells([p.status])],fields:'userEnteredValue'}};}));
 }
 function setAppointmentStatus(q){
- if(typeof q.id!=='string'||!q.id||!['upcoming','done'].includes(q.status)||!['upcoming','done'].includes(q.beforeStatus))fail('預約狀態格式錯誤');
- var rows=read('appts');assertIds(rows);
- if(q.revision!==revision(rows))fail('其他裝置已更新資料，請先同步後再修改',409);
- var index=rows.findIndex(function(r){return r[0]===q.id;});if(index<0)fail('預約不存在，請同步後重試',404);
- var current=rows[index][7]||'upcoming';if(current!==q.beforeStatus)fail('預約狀態已變更，請同步後重試',409);
- if(current!==q.status)writeStatusPatches([{index:index,status:q.status}]);
- return {id:q.id,status:q.status,revision:revision(read('appts'))};
+ if(typeof q.id!=='string'||!q.id||!['upcoming','done'].includes(q.status))fail('預約狀態格式錯誤');
+ var rows=read('appts');assertIds(rows);var beforeRevision=revision(rows);
+ var index=rows.findIndex(function(r){return r[0]===q.id;});if(index<0)fail('預約不存在',404);
+ // An explicit status assignment overwrites this ID's status under the lock.
+ // Unrelated table changes must not require the user to synchronize first.
+ if(rows[index][7]!==q.status)writeStatusPatches([{index:index,status:q.status}]);
+ // SpreadsheetApp may cache the pre-write read after a Sheets REST transaction.
+ // Compute the committed snapshot rather than reading that stale range again.
+ rows[index][7]=q.status;var committedRevision=revision(rows);
+ return {id:q.id,status:q.status,appts:rows,apptsRevision:committedRevision,
+  // Old clients ignore appts: do not grant a newer bulk-save revision to a stale snapshot.
+  revision:q.revision===beforeRevision?committedRevision:q.revision};
 }
 // Compatibility for the currently deployed client: recognize its load/save defaults,
 // then update only explicit status differences, without rewriting normalized values.
