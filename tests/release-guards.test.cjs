@@ -1,0 +1,5 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),{harness}=require('./support.cjs');
+function releaseHarness(){const h=harness();vm.runInContext(fs.readFileSync('backend/Release.gs','utf8'),h.c);return h;}
+test('正式啟用必須先有本版備份與副本驗證，不得只靠既有備份標記',()=>{const h=releaseHarness(),before=JSON.stringify(h.tables);assert.throws(()=>h.c.enablePhase2Production(),/尚未通過私人副本/);assert.equal(h.data.has('OT_PHASE2_READY'),false);assert.equal(JSON.stringify(h.tables),before);assert.equal(h.writes.length,0);});
+test('釋出測試缺少本版備份或目標等於正式來源時拒絕，不寫入測試資料',()=>{const h=releaseHarness();assert.throws(()=>h.c.runPhase2ReleaseTests(),/先完成本版私人備份/);h.c.putJSON('OT_PHASE2_RELEASE',{release:h.c.PHASE2_RELEASE_ID,testId:'test'});assert.throws(()=>h.c.runPhase2ReleaseTests(),/禁止在正式表/);assert.equal(h.writes.length,0);});
+test('第二階段工作表名稱碰撞且表頭不符時，不覆蓋原表頭或資料',()=>{const h=harness();h.tables.P2_tags[0][0]='原有其他用途欄位';const before=JSON.stringify(h.tables);assert.throws(()=>h.c.provisionClinicalTables(h.c.SpreadsheetApp.openById('test')),/表頭不符/);assert.equal(JSON.stringify(h.tables),before);assert.equal(h.writes.length,0);});

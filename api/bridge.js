@@ -19,7 +19,7 @@ export default async function handler(req,res){
    const s=token();await backend('verifyCode',{email,codeHash:hash(email+':'+code),sessionHash:hash(s)});cookie(res,s);return res.json({ok:true});
   }
   const s=sessionToken(req);if(!s)return res.status(401).json({error:'請先登入'});
-  const allowed=['session','logout','sessions','revoke','load','save','batchAppointments','backupNote','clinical'];
+  const allowed=['session','logout','sessions','revoke','load','save','batchAppointments','backupNote','clinical','setAppointmentStatus'];
   if(!allowed.includes(action))return res.status(400).json({error:'不支援的操作'});
   const data=await backend(action,{...body,sessionHash:hash(s)});
   cookie(res,action==='logout'?'':s);return res.json(data);
