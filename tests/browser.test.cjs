@@ -16,7 +16,7 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
   if(req.url==='/api/bridge'){
    let raw='';for await(const chunk of req)raw+=chunk;req.body=JSON.parse(raw);res.status=n=>(res.statusCode=n,res);res.json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));};await handler(req,res);return;
   }
-  const file=req.url==='/'?'index.html':req.url.slice(1);if(!['index.html','shared/domain.js','shared/clinical.js','phase2.js','phase2.css'].includes(file)){res.statusCode=404;res.end();return;}
+  const file=req.url==='/'?'index.html':req.url.slice(1);if(!['index.html','shared/domain.js','shared/clinical.js','phase2.js','phase2.css','ui.css'].includes(file)){res.statusCode=404;res.end();return;}
   res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(process.cwd(),file)));
  });
  await new Promise(resolve=>server.listen(3031,'127.0.0.1',resolve));process.env.OT_APP_ORIGIN='http://localhost:3031';
@@ -30,7 +30,7 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.fill('#login-email','tester@example.invalid');await page.click('#send-code');await page.waitForFunction(()=>document.querySelector('#send-code').disabled);
    const code=h.mails.at(-1).body.match(/\d{6}/)[0];await page.fill('#login-code',code);await page.getByRole('button',{name:'登入',exact:true}).click();await page.locator('#app').waitFor({state:'visible'});
    assert.equal(await page.locator('#main .stat-grid .stat').count(),2);
-   assert.deepEqual(await page.locator('#topbar button').allTextContents(),['⟳ 同步']);
+   assert.deepEqual(await page.locator('#topbar button').allTextContents(),[' 同步']);
    assert.equal(await page.locator('#main').getByText('目標達成率').count(),0);
    await page.reload();await page.locator('#app').waitFor({state:'visible'});
    await page.click('#bn-cases');assert.equal(await page.locator('#caseGrid .case-card').count(),1);
@@ -101,21 +101,21 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    await page.evaluate(async()=>{await loadAll({interactive:false});nav('calendar');calYear=2027;calMonth=4;calSel=3;render();});
    const initialRow=page.locator('[data-calendar-appt="legacy-init"]'),followRow=page.locator('[data-calendar-appt="legacy-follow"]');
    assert.match(await initialRow.textContent(),/評估/);assert.doesNotMatch(await followRow.textContent(),/追蹤評估/);
-   await initialRow.getByRole('button',{name:'✅ 完成',exact:true}).click();
+   await initialRow.getByRole('button',{name:'完成',exact:true}).click();
    await page.waitForFunction(()=>document.querySelector('[data-calendar-appt="legacy-init"] .tag')?.textContent==='已完成');
    assert.equal(await page.evaluate(()=>currentNav),'calendar');
    assert.equal(h.tables.預約.find(r=>r[0]==='legacy-init')[7],'done');
-   await followRow.getByRole('button',{name:'✏️ 編輯',exact:true}).click();
+   await followRow.getByRole('button',{name:'編輯',exact:true}).click();
    assert.deepEqual(await page.locator('#af-type option').allTextContents(),['👤 個別課','👥 團體課','🔬 評估']);
    assert.equal(await page.inputValue('#af-type'),'assess_follow');assert.equal(await page.inputValue('#af-fee'),'2100');
-   await page.fill('#af-note','保留既有評估類型與費用');await page.getByRole('button',{name:'💾 儲存修改',exact:true}).click();
+   await page.fill('#af-note','保留既有評估類型與費用');await page.getByRole('button',{name:'儲存修改',exact:true}).click();
    await page.waitForFunction(()=>!document.getElementById('modal-appt').classList.contains('open'));
    assert.equal(h.tables.預約.find(r=>r[0]==='legacy-follow')[8],'assess_follow');
    assert.equal(+h.tables.預約.find(r=>r[0]==='legacy-follow')[5],2100);
-   await initialRow.getByRole('button',{name:'🗑 刪除',exact:true}).click();await page.click('#cd-confirm');
+   await initialRow.getByRole('button',{name:'刪除',exact:true}).click();await page.click('#cd-confirm');
    await page.waitForFunction(()=>!document.querySelector('[data-calendar-appt="legacy-init"]'));
    assert.equal(await followRow.count(),1);assert.equal(await page.evaluate(()=>currentNav),'calendar');
-   await followRow.getByRole('button',{name:'✏️ 編輯',exact:true}).click();await page.getByRole('button',{name:'複製預約',exact:true}).click();
+   await followRow.getByRole('button',{name:'編輯',exact:true}).click();await page.getByRole('button',{name:'複製預約',exact:true}).click();
    assert.equal(await page.inputValue('#af-type'),'assess_follow');assert.equal(await page.inputValue('#af-fee'),'2100');
    assert.equal(await page.locator('#af-type option').count(),3);await page.evaluate(()=>closeModal('modal-appt'));
    await page.locator('#main').getByRole('button',{name:'+ 新增預約',exact:true}).click();

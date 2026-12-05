@@ -91,7 +91,7 @@ body{font-family:var(--fb);background:var(--bg);color:var(--navy);height:100dvh;
 .cell.sel .cnum{color:#fff;font-weight:700}
 .cnum{font-size:11px;color:var(--navy)}.cell.today .cnum{color:var(--sage-d);font-weight:700}
 .cdots{display:flex;flex-wrap:wrap;gap:2px;margin-top:2px}
-.cdot{width:6px;height:6px;border-radius:50%}.cell.sel .cdot{background:rgba(255,255,255,.7)!important}
+.cdot{width:6px;height:6px;border-radius:50%}.cell.sel .cdot{box-shadow:0 0 0 1px rgba(255,255,255,.65)}
 .inc-bars{display:flex;align-items:flex-end;gap:4px;height:100px}
 .ib-wrap{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px}
 .ib{width:100%;border-radius:3px 3px 0 0;transition:height .4s;min-height:2px}
@@ -783,7 +783,7 @@ function selectCase(id){currentCase=DB.cases.find(c=>c.id===id);currentCaseTab='
 function renderLegacyCaseDetail(sectionOnly=false){
   const c=currentCase;
   const cA=DB.appts.filter(a=>a.caseId===c.id).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
-  const cG=DB.goals.filter(g=>g.caseId===c.id);
+  const cG=DB.goals.filter(g=>g.caseId===c.id&&g.status!=='deleted');
   const cN=DB.notes.filter(n=>n.caseId===c.id).sort((a,b)=>b.date.localeCompare(a.date));
   const cAs=DB.assessments.filter(a=>a.caseId===c.id).sort((a,b)=>b.date.localeCompare(a.date));
   const cM=DB.milestones.filter(m=>m.caseId===c.id).sort((a,b)=>b.date.localeCompare(a.date));
