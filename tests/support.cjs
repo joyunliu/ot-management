@@ -3,11 +3,11 @@ const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 function harness(){
  const data=new Map([['OT_ALLOWED_EMAILS','["tester@example.invalid"]'],['OT_PROXY_SECRET','test-only-secret'],['OT_SHEET_ID','test'],['OT_BACKUP_READY','private-test-backup']]);
  const tables={個案:[['header'],['c1','測試甲']],預約:[['header']],目標:[['header']],紀錄:[['header']],評估:[['header']],里程碑:[['header']],設定:[['header'],['commissionRate','60']],初評報告:[['header']]};
- const sheets={};let faultDate='',faultAfter=false,held=false,lockCalls=0;const mails=[];
+ const writes=[];const sheets={};let faultDate='',faultAfter=false,held=false,lockCalls=0;const mails=[];
  for(const [name,rows]of Object.entries(tables))sheets[name]={getSheetId:()=>Object.keys(tables).indexOf(name),getLastRow:()=>rows.length,getMaxRows:()=>10000,insertRowsAfter(){},getRange(start,col,count,width){return {getValues(){return Array.from({length:count},(_,i)=>Array.from({length:width},(_,j)=>rows[start+i-1]?.[col+j-1]??''));},setNumberFormat(){return this;},setValues(values){if(faultDate&&values.some(r=>r[2]===faultDate)&&!faultAfter)throw Error('injected');values.forEach((r,i)=>rows[start+i-1]=Array.from(r));if(faultDate&&values.some(r=>r[2]===faultDate)&&faultAfter)throw Error('after write');return this;},clearContent(){rows.splice(start-1,count);}};}};
  let now=Date.now();class Clock extends Date{static now(){return now;}}
  const c={Date:Clock,ScriptApp:{getOAuthToken:()=> 'isolated-token'},UrlFetchApp:{fetch(url,opts){
-  const requests=JSON.parse(opts.payload).requests;const snapshot=JSON.stringify(tables);
+  const requests=JSON.parse(opts.payload).requests;writes.push(...requests);const snapshot=JSON.stringify(tables);
   let triggered=false;
   try{for(const request of requests){if(!request.updateCells)continue;const {range,rows}=request.updateCells;const table=tables[Object.keys(tables)[range.sheetId]];
    for(let i=range.startRowIndex;i<range.endRowIndex;i++){
@@ -25,6 +25,6 @@ function harness(){
  const verify=code=>post({action:'verifyCode',email:'tester@example.invalid',codeHash:hash('tester@example.invalid:'+code),sessionHash:'a'.repeat(64)});
  const login=()=>{send('123456');return verify('123456');};
  const auth=q=>post({...q,sessionHash:'a'.repeat(64)});
- return {data,tables,c,post,send,verify,login,auth,mails,advance:ms=>now+=ms,fault:(date,after=false)=>{faultDate=date;faultAfter=after;},lockCalls:()=>lockCalls};
+ return {data,tables,c,post,send,verify,login,auth,mails,writes,advance:ms=>now+=ms,fault:(date,after=false)=>{faultDate=date;faultAfter=after;},lockCalls:()=>lockCalls};
 }
 module.exports={harness};

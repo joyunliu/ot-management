@@ -74,6 +74,7 @@ function dispatch(q){
  if(q.action==='revoke'){var all=props().getProperties();Object.keys(all).forEach(function(k){if(k.indexOf('session:')!==0)return;var s=JSON.parse(all[k]);if(s.email===user.email&&s.id===q.id)props().deleteProperty(k);});return {ok:true};}
  if(q.action==='load'){var tables={},versions={};Object.keys(TABLES).forEach(function(k){tables[k]=read(k);versions[k]=revision(tables[k]);});return {tables:tables,versions:versions};}
  assertWritable();
+ if(q.action==='setAppointmentStatus')return setAppointmentStatus(q);
  if(q.action==='save'){
   if(!TABLES[q.table])fail('不支援的資料表');
   // Appointment creation is only supported through the locked batch endpoint.
@@ -81,6 +82,8 @@ function dispatch(q){
   var rows=safeRows(q.rows,TABLES[q.table][1]);
   if(q.table!=='settings'){assertIds(old);assertIds(rows);}
   if(q.table==='appts'){
+   var patches=legacyStatusPatches(old,rows);
+   if(patches&&patches.length){writeStatusPatches(patches);return {revision:revision(read('appts'))};}
    var existing={};old.forEach(function(r){existing[r[0]]=r;});
    rows.forEach(function(r){
     if(!existing[r[0]])fail('請使用新增預約功能');
@@ -101,6 +104,31 @@ function dispatch(q){
   s.appendRow([new Date().toISOString(),'治療紀錄',String(q.note.id),String(q.note.caseId),'',String(q.note.date),'','','','','',JSON.stringify(q.note)]);return {ok:true};
  }
  fail('不支援的操作');
+}
+// Status transitions touch H only. Historical fields and unrelated rows remain intact.
+function writeStatusPatches(patches){
+ var sh=sheet('appts');atomicWrite(patches.map(function(p){return {updateCells:{range:{sheetId:sh.getSheetId(),startRowIndex:p.index+1,endRowIndex:p.index+2,startColumnIndex:7,endColumnIndex:8},rows:[cells([p.status])],fields:'userEnteredValue'}};}));
+}
+function setAppointmentStatus(q){
+ if(typeof q.id!=='string'||!q.id||!['upcoming','done'].includes(q.status)||!['upcoming','done'].includes(q.beforeStatus))fail('預約狀態格式錯誤');
+ var rows=read('appts');assertIds(rows);
+ if(q.revision!==revision(rows))fail('其他裝置已更新資料，請先同步後再修改',409);
+ var index=rows.findIndex(function(r){return r[0]===q.id;});if(index<0)fail('預約不存在，請同步後重試',404);
+ var current=rows[index][7]||'upcoming';if(current!==q.beforeStatus)fail('預約狀態已變更，請同步後重試',409);
+ if(current!==q.status)writeStatusPatches([{index:index,status:q.status}]);
+ return {id:q.id,status:q.status,revision:revision(read('appts'))};
+}
+// Compatibility for the currently deployed client: recognize its load/save defaults,
+// then update only explicit status differences, without rewriting normalized values.
+function legacyStatusPatches(old,rows){
+ if(old.length!==rows.length)return null;var patches=[];
+ for(var i=0;i<old.length;i++){
+  var r=old[i],n=rows[i];if(n[0]!==r[0])return null;
+  var expected=[r[0],r[1],r[2]||'',r[3]||'',+r[4]||50,+r[5]||0,r[6]||'',r[7]||'upcoming',r[8]||'individual',+r[9]||1,r[10]||'weekday',r[11]||'once',r[12]||''];
+  for(var j=0;j<13;j++){if(j!==7&&n[j]!==String(expected[j])&&n[j]!==r[j])return null;}
+  if(n[7]!==expected[7]){if(!['upcoming','done'].includes(expected[7])||!['upcoming','done'].includes(n[7]))fail('預約狀態格式錯誤');patches.push({index:i,status:n[7]});}
+ }
+ return patches;
 }
 function rowAppt(r){return {id:r[0],caseId:r[1],date:r[2],time:r[3],duration:+r[4],fee:+r[5],note:r[6],status:r[7],type:r[8],groupSize:+r[9],timeSlot:r[10]};}
 function validateAppt(a){if(!OT.parseDate(a.date)||!Number.isFinite(OT.minutes(a.time))||!Number.isFinite(a.duration)||a.duration<=0||a.duration>1440||OT.minutes(a.time)+a.duration>1440||!Number.isFinite(a.fee)||a.fee<0||!['individual','group','assess_init','assess_follow'].includes(a.type)||!['upcoming','done'].includes(a.status))fail('預約資料格式錯誤');}

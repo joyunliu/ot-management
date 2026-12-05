@@ -1393,10 +1393,19 @@ async function submitAppt(){
  finally{batchBusy=false;button.disabled=false;}
 }
 
+const appointmentStatusBusy=new Set();
 async function toggleApptStatus(id){
- const a=DB.appts.find(x=>x.id===id);if(!a)return;
- const before=a.status;a.status=a.status==='done'?'upcoming':'done';
- try{await saveAll('appts')();toast('已更新');render();}catch(e){a.status=before;toast(e.message);}
+ const a=DB.appts.find(x=>x.id===id);if(!a||appointmentStatusBusy.has(id))return;
+ const beforeStatus=a.status,status=beforeStatus==='done'?'upcoming':'done';
+ appointmentStatusBusy.add(id);toast('狀態儲存中…');
+ try{
+  await queuedSave('appts',async()=>{
+   const result=await api('setAppointmentStatus',{id,beforeStatus,status,revision:tableVersions.appts});
+   tableVersions.appts=result.revision;a.status=result.status;
+  });
+  toast('已更新');render();
+ }catch(e){toast(e.message==='不支援的操作'?'狀態更新後端尚未更新，請先更新後端版本。':e.message);}
+ finally{appointmentStatusBusy.delete(id);}
 }
 
 function openEditApptModal(id){
