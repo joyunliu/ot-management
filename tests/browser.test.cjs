@@ -16,8 +16,8 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
   if(req.url==='/api/bridge'){
    let raw='';for await(const chunk of req)raw+=chunk;req.body=JSON.parse(raw);res.status=n=>(res.statusCode=n,res);res.json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));};await handler(req,res);return;
   }
-  const file=req.url==='/'?'index.html':req.url.slice(1);if(!['index.html','shared/domain.js'].includes(file)){res.statusCode=404;res.end();return;}
-  res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':'text/html');res.end(fs.readFileSync(path.join(process.cwd(),file)));
+  const file=req.url==='/'?'index.html':req.url.slice(1);if(!['index.html','shared/domain.js','shared/clinical.js','phase2.js','phase2.css'].includes(file)){res.statusCode=404;res.end();return;}
+  res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(path.join(process.cwd(),file)));
  });
  await new Promise(resolve=>server.listen(3031,'127.0.0.1',resolve));process.env.OT_APP_ORIGIN='http://localhost:3031';
  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||(fs.existsSync('/usr/bin/chromium')?'/usr/bin/chromium':undefined),headless:true,args:['--no-sandbox']});

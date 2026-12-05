@@ -23,15 +23,14 @@ function atomicWrite(requests){
  var response=UrlFetchApp.fetch('https://sheets.googleapis.com/v4/spreadsheets/'+props().getProperty('OT_SHEET_ID')+':batchUpdate',{method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()},payload:JSON.stringify({requests:requests}),muteHttpExceptions:true});
  if(response.getResponseCode()!==200)fail('資料寫入失敗，請同步後重試',503);
 }
-function writeRows(key,rows,oldLength){
+function rowWriteRequests(key,rows,oldLength){
  var s=sheet(key),w=TABLES[key][1],n=Math.max(rows.length,oldLength),requests=[];
- if(!n)return revision([]);
+ if(!n)return requests;
  if(n+1>s.getMaxRows())requests.push({appendDimension:{sheetId:s.getSheetId(),dimension:'ROWS',length:n+1-s.getMaxRows()}});
- // Missing rows inside this bounded range clear values only. Headers, formats,
- // unrelated columns and sheets are never included. One atomic Sheets transaction.
  requests.push({updateCells:{range:{sheetId:s.getSheetId(),startRowIndex:1,endRowIndex:n+1,startColumnIndex:0,endColumnIndex:w},rows:rows.map(cells),fields:'userEnteredValue'}});
- atomicWrite(requests);return revision(read(key));
+ return requests;
 }
+function writeRows(key,rows,oldLength){var requests=rowWriteRequests(key,rows,oldLength);if(requests.length)atomicWrite(requests);return revision(read(key));}
 function requireSession(q){if(!/^[a-f0-9]{64}$/.test(q.sessionHash||''))fail('請先登入',401);var session=getJSON('session:'+q.sessionHash);if(!session||!allowedEmail(session.email))fail('登入已失效，請重新登入',401);return session;}
 function doPost(e){var result,lock=LockService.getScriptLock();try{
  var q=JSON.parse(e.postData.contents),secret=props().getProperty('OT_PROXY_SECRET');
@@ -72,13 +71,16 @@ function dispatch(q){
  if(q.action==='logout'){props().deleteProperty('session:'+q.sessionHash);return {ok:true};}
  if(q.action==='sessions'){var all=props().getProperties();return {sessions:Object.keys(all).filter(function(k){return k.indexOf('session:')===0;}).map(function(k){var s=JSON.parse(all[k]);return s.email===user.email?{id:s.id,created:s.created,current:k==='session:'+q.sessionHash}:null;}).filter(Boolean)};}
  if(q.action==='revoke'){var all=props().getProperties();Object.keys(all).forEach(function(k){if(k.indexOf('session:')!==0)return;var s=JSON.parse(all[k]);if(s.email===user.email&&s.id===q.id)props().deleteProperty(k);});return {ok:true};}
- if(q.action==='load'){var tables={},versions={};Object.keys(TABLES).forEach(function(k){tables[k]=read(k);versions[k]=revision(tables[k]);});return {tables:tables,versions:versions};}
+ if(q.action==='load'){var tables={},versions={};Object.keys(TABLES).forEach(function(k){tables[k]=read(k);versions[k]=revision(tables[k]);});var clinical=typeof clinicalAvailable==='function'&&clinicalAvailable()?clinicalRead():null;return {tables:tables,versions:versions,clinical:clinical,clinicalRevision:clinical?clinicalVersion(clinical):null};}
  assertWritable();
+ if(q.action==='clinical')return clinicalCommand(q);
  if(q.action==='save'){
   if(!TABLES[q.table])fail('不支援的資料表');
   // Appointment creation is only supported through the locked batch endpoint.
   var old=read(q.table);if(q.revision!==revision(old))fail('其他裝置已更新資料，請先同步後再修改',409);
   var rows=safeRows(q.rows,TABLES[q.table][1]);
+  if(q.table==='cases'&&typeof clinicalAvailable==='function'&&clinicalAvailable()){var clinicalData=clinicalRead();['caseTags','assignments','executions','documents','assessments'].forEach(function(k){if(clinicalData[k].some(function(r){return !rows.some(function(c){return c[0]===r.caseId;});}))fail('此個案具有第二階段資料，請改用暫停狀態以保留歷史',409);});}
+  if(q.table==='goals'&&typeof clinicalAvailable==='function'&&clinicalAvailable()){var goalLinks=clinicalRead().goalTags;if(goalLinks.some(function(r){return !rows.some(function(g){return g[0]===r.goalId;});}))fail('目標已關聯能力標籤，請改為已達成以保留歷史',409);}
   if(q.table!=='settings'){assertIds(old);assertIds(rows);}
   if(q.table==='appts'){
    var existing={};old.forEach(function(r){existing[r[0]]=r;});
@@ -91,6 +93,11 @@ function dispatch(q){
    for(var i=0;i<rows.length;i++)for(var j=i+1;j<rows.length;j++){
     if(OT.isDuplicate(rowAppt(rows[i]),rowAppt(rows[j])))fail('修改會產生重複預約',409);
    }
+  }
+  if(q.table==='appts'&&typeof clinicalAvailable==='function'&&clinicalAvailable()){
+   var pbefore=clinicalRead(),pafter=JSON.parse(JSON.stringify(pbefore));Clinical.reconcile(pafter,rows.map(rowAppt));
+   var pendingWrites=rowWriteRequests(q.table,rows,old.length).concat(clinicalWriteRequests(pbefore,pafter));
+   if(pendingWrites.length)atomicWrite(pendingWrites);return {revision:revision(read(q.table)),clinical:pafter,clinicalRevision:clinicalVersion(pafter)};
   }
   return {revision:writeRows(q.table,rows,old.length)};
  }
