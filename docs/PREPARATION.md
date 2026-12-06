@@ -41,3 +41,10 @@
 - node --check phase2.js、shared/clinical.js 及 git diff --check 通過。
 - 專案沒有 build、lint、typecheck script，也不是 TypeScript 專案，因此未宣稱執行這些不存在的指令。
 - 測試使用虛構資料及 Apps Script / Sheets 替身，沒有連接正式試算表。真實 Sheets migration、正式登入及跨裝置驗收尚未執行，不等於已正式部署。
+
+## 真實試算表部署驗證
+本次已透過 Apps Script 擁有者執行，新增 backend/PreparationRelease.gs 管理員函式（不在網頁 API 白名單）。
+stagePreparationRelease() 會建立本版私人備份與獨立私人測試副本，核對所有工作表的內容、公式、數字格式及網格結構，並在副本執行 22 項真實 Sheets 寫入／讀回檢查。檢查已通過，正式來源未變動。
+enablePreparationRelease() 僅在本版副本通過、備份仍私人且來源與備份快照一致時追加兩個表頭，並再次核對原欄位及非目標表。若來源已變動會停止，需重新 stage；不覆蓋新資料。
+備份與副本識別碼只存在私人 Script Properties，不提交至 Git。
+新增 tests/preparation-release.test.cjs 驗證 migration 冪等、原資料保留及來源版本保護。
