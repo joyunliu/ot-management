@@ -1,0 +1,43 @@
+# 活動與備課改動
+
+此功能只供備課、收藏及提醒。沒有新增 SOAP、病歷、完成率或執行紀錄；備課介面已移除標記執行及活動執行歷史。既有歷史資料保留，原有治療紀錄及病歷連結不變。
+
+## 實作
+- 個案及首頁預約備課新增彈窗，只有名稱必填；訓練標籤沿用 activityTags。
+- 一筆活動可同時收藏、待安排及預計下次。私有活動預設不顯示於共用活動庫。
+- 建立時或事後分享；名稱正規化及包含比對提示相似活動，可選擇既有活動 ID。
+- 共用資料只含通用內容；個案備註存在 assignments，跨個案獨立。
+- 再做一次使用原 activityId，保留原安排及個別化欄位；同案待安排已存在時不新增。
+- 清單移除只取消該 assignment；清空限定 caseId + appointmentId。
+- 上下按鈕排序，支援觸控；首頁可從待安排選入本次。
+- 所有操作沿用登入、備份寫入保護、版本檢查、伺服器鎖及 requestId 重試機制。
+
+## 檔案
+- shared/clinical.js：共用資料規則與寫入操作。
+- phase2.js / phase2.css：首頁與個案共用介面、彈窗及手機操作。
+- backend/Clinical.gs：追加欄位 migration。
+- tests/preparation*.test.cjs：資料隔離、重試、持久化與桌機手機測試。
+- tests/clinical-browser.test.cjs / preview-login.test.cjs：配合現有及新彈窗入口更新選取器。
+
+## 資料變更與部署
+只在 P2_activities 尾端追加 libraryScope（case 表示個案活動，空白相容既有共用活動），P2_assignments 尾端追加 sortOrder。
+適合個案收藏使用既有 assignments 的 suitable 狀態。沒有新表、沒有刪除或改名欄位，預約結構不變。
+
+正式環境尚未連接，未核實目前私人備份，未執行 migration 或部署。
+部署前應：
+1. 暫停寫入並建立且核對私人試算表副本。
+2. 在獨立副本更新 shared/clinical.js 對應的 ClinicalDomain.gs 及 backend/Clinical.gs。
+3. 執行 migratePreparationColumns()，只追加表頭，既有列不重寫；重跑不重複新增。
+4. 使用隔離後端驗收後，再備份正式資料、執行同一 migration、更新 Apps Script 部署及前端。
+5. 比對原表、登入、預約、收入及病歷連結。
+
+回復：暫停寫入，成對回退前後端版本；保留新增欄位與新版資料，舊程式只讀原欄位。若要恢復資料，採私人備份副本切換，勿清空或覆寫原表。
+
+相似活動提示是名稱比對，不是語意搜尋。既有活動連結若會造成相同清單重複，會停止整筆交易並要求先整理關聯，保留備註。正式環境與跨真實裝置同步仍需部署端驗收。
+
+## 本次驗證結果
+- 起點：GitHub main a252770c08e9c2f06ce80bac1954cd3548faa758。
+- npm test：69 通過、0 失敗（包含 Playwright 1280 / 390 桌面手機，以及既有登入、預約、收入與病歷相關回歸）。
+- node --check phase2.js、shared/clinical.js 及 git diff --check 通過。
+- 專案沒有 build、lint、typecheck script，也不是 TypeScript 專案，因此未宣稱執行這些不存在的指令。
+- 測試使用虛構資料及 Apps Script / Sheets 替身，沒有連接正式試算表。真實 Sheets migration、正式登入及跨裝置驗收尚未執行，不等於已正式部署。

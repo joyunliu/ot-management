@@ -12,9 +12,9 @@ const categories={
  '日常生活功能':['生活自理','用餐','穿脫衣物','盥洗','如廁','生活常規','物品整理']};
 const schema={
  tags:['id','name','category','status','createdAt','updatedAt'],
- activities:['id','title','description','ageMinMonths','ageMaxMonths','materials','difficultyAdjustment','guidance','referenceUrl','resourceUrl','imageUrl','notes','status','createdAt','updatedAt'],
+ activities:['id','title','description','ageMinMonths','ageMaxMonths','materials','difficultyAdjustment','guidance','referenceUrl','resourceUrl','imageUrl','notes','status','createdAt','updatedAt','libraryScope'],
  activityTags:['id','activityId','tagId'],caseTags:['id','caseId','tagId','createdAt'],goalTags:['id','goalId','tagId'],
- assignments:['id','caseId','activityId','appointmentId','status','plannedDate','nextAppointmentPending','individualGoal','individualDifficulty','individualGuidance','individualNotes','createdAt','updatedAt'],
+ assignments:['id','caseId','activityId','appointmentId','status','plannedDate','nextAppointmentPending','individualGoal','individualDifficulty','individualGuidance','individualNotes','createdAt','updatedAt','sortOrder'],
  executions:['id','assignmentId','caseId','activityId','appointmentId','executedDate','activitySnapshot','individualGoal','individualDifficulty','individualGuidance','individualNotes','createdAt'],
  documents:['id','caseId','name','url','type','isPrimary','notes','createdAt','updatedAt'],
  assessments:['id','caseId','milestoneId','status','date','notes','tagId','createdAt'],
@@ -29,7 +29,7 @@ function https(v){if(!v)return '';let u;try{u=new URL(v);}catch(e){throw Error('
 function safeUrl(v){v=text(v);if(!v)return '';check(/^https:\/\/[^\s/@?#]+(?::\d+)?(?:[/?#][^\s]*)?$/i.test(v),'僅接受無帳密的 HTTPS 網址');return v;}
 function nextAppointment(appts,caseId,today,after){return appts.filter(a=>a.caseId===caseId&&a.status==='upcoming'&&(a.date+'T'+a.time)>=(today.length===10?today+'T00:00':today)&&(!after||(a.date+'T'+a.time)>(after.date+'T'+after.time))).sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time))[0]||null;}
 function tagsFor(s,key,id){return s[key==='case'?'caseTags':'activityTags'].filter(r=>r[key==='case'?'caseId':'activityId']===id).map(r=>r.tagId);}
-function recommend(s,caseId){const ids=tagsFor(s,'case',caseId);return s.activities.filter(a=>a.status==='active').map(a=>({activity:a,matches:tagsFor(s,'activity',a.id).filter(t=>ids.includes(t))})).filter(x=>x.matches.length).sort((a,b)=>b.matches.length-a.matches.length||b.activity.createdAt.localeCompare(a.activity.createdAt));}
+function recommend(s,caseId){const ids=tagsFor(s,'case',caseId);return s.activities.filter(a=>a.status==='active'&&a.libraryScope!=='case').map(a=>({activity:a,matches:tagsFor(s,'activity',a.id).filter(t=>ids.includes(t))})).filter(x=>x.matches.length).sort((a,b)=>b.matches.length-a.matches.length||b.activity.createdAt.localeCompare(a.activity.createdAt));}
 function reconcile(s,appts){s.assignments.forEach(a=>{if(a.status!=='scheduled')return;const p=appts.find(p=>p.id===a.appointmentId&&p.caseId===a.caseId&&['upcoming','done'].includes(p.status));if(p)a.plannedDate=p.date;else{a.appointmentId='';a.plannedDate='';a.status='pending';a.nextAppointmentPending=true;}});}
 function apply(state,command,ctx){
  const s=JSON.parse(JSON.stringify(state));const {op,data:d={},requestId}=command;const now=ctx.now,uid=ctx.uid;
@@ -41,11 +41,11 @@ function apply(state,command,ctx){
  function relation(key,field,id,ids){s[key]=s[key].filter(r=>r[field]!==id);ids.forEach(tagId=>{const r={id:uid(),[field]:id,tagId};if(schema[key].includes('createdAt'))r.createdAt=now;s[key].push(r);});}
  function assign(activityId,caseId,mode,appointmentId,repeat){
   requireCase(caseId);check(get('activities',activityId).status==='active','活動已封存');
-  let p=null;if(appointmentId){p=ctx.appts.find(a=>a.id===appointmentId&&a.caseId===caseId&&a.status==='upcoming');check(p,'請選擇此個案的有效預約');}
+  let p=null;if(appointmentId){p=ctx.appts.find(a=>a.id===appointmentId&&a.caseId===caseId&&['upcoming','done'].includes(a.status));check(p,'請選擇此個案的有效預約');}
   else if(mode==='next')p=nextAppointment(ctx.appts,caseId,ctx.today);
   const duplicate=s.assignments.find(a=>a.caseId===caseId&&a.activityId===activityId&&['pending','scheduled'].includes(a.status)&&a.appointmentId===(p?p.id:''));
-  if(duplicate&&!repeat)return;
-  s.assignments.push({id:uid(),caseId,activityId,appointmentId:p?p.id:'',status:p?'scheduled':'pending',plannedDate:p?p.date:'',nextAppointmentPending:mode==='next'&&!p,individualGoal:'',individualDifficulty:'',individualGuidance:'',individualNotes:'',createdAt:now,updatedAt:now});
+  if(duplicate)return duplicate;
+  const row={id:uid(),caseId,activityId,appointmentId:p?p.id:'',status:p?'scheduled':'pending',plannedDate:p?p.date:'',nextAppointmentPending:mode==='next'&&!p,individualGoal:'',individualDifficulty:'',individualGuidance:'',individualNotes:'',createdAt:now,updatedAt:now,sortOrder:s.assignments.length};s.assignments.push(row);return row;
  }
  reconcile(s,ctx.appts);
  if(op==='tag'){
@@ -53,6 +53,54 @@ function apply(state,command,ctx){
   const item=d.id?get('tags',d.id):{id:uid(),createdAt:now};Object.assign(item,{name,category,status:d.status==='archived'?'archived':'active',updatedAt:now});if(!d.id)s.tags.push(item);
  }else if(op==='directions'){requireCase(d.caseId);relation('caseTags','caseId',d.caseId,tagIds(d.tagIds,tagsFor(s,'case',d.caseId)));
  }else if(op==='goalTags'){check(ctx.goals.some(g=>g.id===d.goalId),'目標不存在');relation('goalTags','goalId',d.goalId,tagIds(d.tagIds,s.goalTags.filter(r=>r.goalId===d.goalId).map(r=>r.tagId)));
+ }else if(op==='caseActivity'){
+  requireCase(d.caseId);
+  check(Array.isArray(d.destinations)&&d.destinations.length,'請選擇儲存位置');
+  check(d.destinations.every(x=>['suitable','pending','next'].includes(x)),'儲存位置錯誤');
+  let activity;
+  if(d.activityId){activity=get('activities',d.activityId);check(activity.libraryScope!=='case','請選擇共用活動');}
+  else {
+   const nested=apply(s,{op:'activity',requestId:requestId,data:{...d,caseIds:[]}},ctx);
+   Object.assign(s,nested);s.receipts=s.receipts.filter(r=>r.id!==requestId);
+   activity=s.activities.at(-1);activity.libraryScope=d.share?'shared':'case';
+  }
+  d.destinations.forEach(mode=>{
+   let row;
+   if(mode==='suitable'){
+    row=s.assignments.find(a=>a.caseId===d.caseId&&a.activityId===activity.id&&a.status==='suitable');
+    if(!row){row={id:uid(),caseId:d.caseId,activityId:activity.id,status:'suitable',appointmentId:'',nextAppointmentPending:false,createdAt:now,updatedAt:now,sortOrder:s.assignments.length};s.assignments.push(row);}
+   }else row=assign(activity.id,d.caseId,mode,mode==='next'?d.appointmentId:'',false);
+   if(d.individualNotes!==undefined)row.individualNotes=text(d.individualNotes);
+  });
+ }else if(op==='publishActivity'){
+  const a=get('activities',d.activityId);check(s.assignments.some(r=>r.activityId===a.id&&r.caseId===d.caseId),'個案活動關聯不存在');
+  if(d.targetId){
+   const target=get('activities',d.targetId);check(target.libraryScope!=='case'&&target.id!==a.id,'請選擇共用活動');
+   s.assignments.filter(r=>r.caseId===d.caseId&&r.activityId===a.id).forEach(r=>{
+    check(!s.assignments.some(x=>x.id!==r.id&&x.caseId===r.caseId&&x.activityId===target.id&&x.status===r.status&&x.appointmentId===r.appointmentId),'既有活動已在相同清單，請先移除重複關聯');
+    r.activityId=target.id;
+   });
+  }else a.libraryScope='shared';
+ }else if(op==='editCaseActivity'){
+  const row=get('assignments',d.id),activity=get('activities',row.activityId);
+  check(text(d.title),'請填寫活動名稱');
+  activity.title=text(d.title);activity.description=text(d.description);activity.updatedAt=now;
+  relation('activityTags','activityId',activity.id,tagIds(d.tagIds||[],tagsFor(s,'activity',activity.id)));
+  s.assignments.filter(r=>r.caseId===row.caseId&&r.activityId===row.activityId).forEach(r=>{r.individualNotes=text(d.individualNotes);r.updatedAt=now;});
+ }else if(op==='copySuitable'){
+  const source=get('assignments',d.id);check(source.status==='suitable','請選擇收藏活動');
+  const existing=s.assignments.map(r=>r.id);
+  const row=assign(source.activityId,source.caseId,d.mode,'',false);
+  if(!existing.includes(row.id))['individualGoal','individualDifficulty','individualGuidance','individualNotes'].forEach(k=>row[k]=source[k]||'');
+ }else if(op==='repeatActivity'){
+  const source=get('assignments',d.id);
+  const existing=s.assignments.map(r=>r.id);
+  const row=assign(source.activityId,source.caseId,'pending','',false);
+  if(!existing.includes(row.id))
+   ['individualGoal','individualDifficulty','individualGuidance','individualNotes'].forEach(k=>row[k]=source[k]||'');
+ }else if(op==='clearPlanned'){
+  requireCase(d.caseId);check(d.appointmentId,'請指定預約');
+  s.assignments.filter(a=>a.caseId===d.caseId&&a.appointmentId===d.appointmentId&&a.status==='scheduled').forEach(a=>a.status='cancelled');
  }else if(op==='activity'){
   check(text(d.title),'請填寫活動名稱');const item=d.id?get('activities',d.id):{id:uid(),createdAt:now};
   const changes={};['title','description','materials','difficultyAdjustment','guidance','notes'].forEach(k=>changes[k]=text(d[k]));
@@ -65,13 +113,21 @@ function apply(state,command,ctx){
  }else if(op==='assign'){
   check(Array.isArray(d.caseIds)&&d.caseIds.length,'請選擇個案');[...new Set(d.caseIds)].forEach(id=>assign(d.activityId,id,d.mode,d.appointmentId,d.repeat===true));
  }else if(op==='assignment'){
-  const a=get('assignments',d.id);check(['pending','scheduled'].includes(a.status),'歷史安排不可修改');
+  const a=get('assignments',d.id);check(['pending','scheduled','suitable'].includes(a.status),'歷史安排不可修改');
   ['individualGoal','individualDifficulty','individualGuidance','individualNotes'].forEach(k=>{if(d[k]!==undefined)a[k]=text(d[k]);});
   if(d.action==='schedule'||d.action==='defer'){
-   const before=ctx.appts.find(p=>p.id===a.appointmentId),p=d.appointmentId?ctx.appts.find(p=>p.id===d.appointmentId&&p.caseId===a.caseId&&p.status==='upcoming'):nextAppointment(ctx.appts,a.caseId,ctx.today,d.action==='defer'?before:null);
+   const before=ctx.appts.find(p=>p.id===a.appointmentId),p=d.appointmentId?ctx.appts.find(p=>p.id===d.appointmentId&&p.caseId===a.caseId&&['upcoming','done'].includes(p.status)):nextAppointment(ctx.appts,a.caseId,ctx.today,d.action==='defer'?before:null);
    if(d.appointmentId)check(p,'請選擇有效預約');
    if(d.action==='defer')s.deferrals.push({id:uid(),assignmentId:a.id,fromAppointmentId:a.appointmentId,toAppointmentId:p?p.id:'',createdAt:now});
+   check(!s.assignments.some(r=>r.id!==a.id&&r.caseId===a.caseId&&r.activityId===a.activityId&&r.status===(p?'scheduled':'pending')&&r.appointmentId===(p?p.id:'')),'此活動已在目標清單中');
    a.appointmentId=p?p.id:'';a.plannedDate=p?p.date:'';a.status=p?'scheduled':'pending';a.nextAppointmentPending=!p;
+  }else if(d.action==='pending'){
+   check(!s.assignments.some(r=>r.id!==a.id&&r.caseId===a.caseId&&r.activityId===a.activityId&&r.status==='pending'),'此活動已在待安排清單中');
+   a.status='pending';a.appointmentId='';a.plannedDate='';a.nextAppointmentPending=false;
+  }else if(d.action==='move'){
+   const rows=s.assignments.filter(r=>r.caseId===a.caseId&&r.status===a.status&&r.appointmentId===a.appointmentId).sort((x,y)=>(Number(x.sortOrder)||0)-(Number(y.sortOrder)||0));
+   rows.forEach((r,i)=>r.sortOrder=i);const i=rows.indexOf(a),j=i+(d.direction===-1?-1:1);
+   if(rows[j]){a.sortOrder=j;rows[j].sortOrder=i;}
   }else if(d.action==='execute'){
    const activity=get('activities',a.activityId);a.status='executed';
    check(!d.executedDate||ctx.validDate(d.executedDate),'請選擇有效執行日期');
