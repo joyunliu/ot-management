@@ -5,7 +5,7 @@ test('桌面與手機：新增、個案獨立、再做一次、排序、重整�
  const page=await browser.newPage({viewport:{width,height:844}}),errors=[];page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://localhost:3060');await page.click('#test-enter');await page.waitForFunction(()=>!!P2);
  await page.evaluate(()=>{navToCase('c1');selectCaseCategory('activities');});
- await page.getByRole('button',{name:'＋ 新增活動',exact:true}).first().click();
+ await page.getByRole('button',{name:'新增活動',exact:true}).first().click();
  const dialog=page.locator('#preparation-dialog');await dialog.locator('[name=title]').fill('私有備課 '+width);await dialog.locator('[name=description]').fill('一般玩法');await dialog.locator('[name=individualNotes]').fill('只有甲的提示');
  assert.equal(await dialog.locator('[name=share]').isChecked(),false);await dialog.locator('[name=destinations][value=pending]').check();await dialog.locator('[name=destinations][value=next]').check();await dialog.getByRole('button',{name:'儲存活動',exact:true}).click();
  await page.waitForFunction(title=>P2.activities.some(a=>a.title===title)&&!p2Busy,'私有備課 '+width);
