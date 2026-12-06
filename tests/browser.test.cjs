@@ -29,7 +29,7 @@ test('桌機、手機完整操作（隔離 Apps Script 替身）',async()=>{
    assert.equal(await page.evaluate(async()=>{const r=await fetch('/api/bridge',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'load'})});return r.status;}),401);
    await page.fill('#login-email','tester@example.invalid');await page.click('#send-code');await page.waitForFunction(()=>document.querySelector('#send-code').disabled);
    const code=h.mails.at(-1).body.match(/\d{6}/)[0];await page.fill('#login-code',code);await page.getByRole('button',{name:'登入',exact:true}).click();await page.locator('#app').waitFor({state:'visible'});
-   assert.equal(await page.locator('#main .stat-grid .stat').count(),2);
+   assert.equal(await page.locator('#main .stat-grid .stat').count(),1);
    assert.deepEqual(await page.locator('#topbar button').allTextContents(),[' 同步']);
    assert.equal(await page.locator('#main').getByText('目標達成率').count(),0);
    await page.reload();await page.locator('#app').waitFor({state:'visible'});

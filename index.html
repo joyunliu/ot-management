@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="OT管理">
 <meta name="theme-color" content="#527D75">
 <title>兒童職能治療管理系統</title>
@@ -695,9 +695,9 @@ function renderDashboard(){
   return`
   <div class="ptitle">今日總覽</div>
   <div class="psub">${now.toLocaleDateString('zh-TW',{year:'numeric',month:'long',day:'numeric',weekday:'long',timeZone:'Asia/Taipei'})}</div>
-  <div class="stat-grid">
+  <div class="stat-grid dashboard-top-stats">
     <div class="stat" style="background:var(--sage-l)"><div class="stat-ic">👧</div><div class="stat-v" style="color:var(--sage-d)">${active.length}<span style="font-size:13px;font-weight:400;margin-left:2px">位</span></div><div class="stat-l">目前治療中個案數</div></div>
-    <div class="stat" style="background:var(--gold-l)"><div class="stat-ic">💰</div><div class="stat-v" style="color:var(--gold);font-size:17px">$${dInc.toLocaleString()}</div><div class="stat-l">本月已收</div></div>
+
   </div>
   <div class="card">
     <div class="stitle">📌 近期預約</div>
@@ -715,16 +715,12 @@ function renderDashboard(){
       </div>
     </div>`).join('')}
   </div>
-  <div class="card">
-    <div class="stitle">💵 本月收入</div>
-    <div style="font-family:var(--fh);font-size:26px;color:var(--sage-d);margin-bottom:8px">$${dInc.toLocaleString()}</div>
-    <div style="background:var(--gold-l);border-radius:10px;padding:10px 14px;margin-bottom:8px">
-      <div style="font-size:11px;color:var(--muted)">預計收入（未完成）</div>
-      <div style="font-family:var(--fh);font-size:17px;color:var(--gold)">$${uInc.toLocaleString()}</div>
+  <section class="card dashboard-income" aria-label="本月收入">
+    <h2 class="stitle">本月收入</h2>
+    <div class="monthly-income-grid">
+      ${[['本月已收',dInc,'received'],['本月預定總收入',dInc+uInc,'scheduled'],['本月已抽成',OT.commission(dInc,month,DB.settings),'commission'],['本月預計總抽成',OT.commission(dInc+uInc,month,DB.settings),'forecast']].map(([label,value,key])=>`<div class="monthly-income-item" data-income="${key}"><span>${label}</span><strong>$${value.toLocaleString()}</strong></div>`).join('')}
     </div>
-    <div class="frow" style="margin:12px 0"><div>本月抽成<br><strong>$${OT.commission(dInc,month,DB.settings).toLocaleString()}</strong></div><div>本月預計抽成<br><strong>$${OT.commission(uInc,month,DB.settings).toLocaleString()}</strong></div></div>
-    <div style="font-size:11px;color:var(--muted)">本月 ${mA.length} 次 · 已完成 ${done.length} 次</div>
-  </div>
+  </section>
   `;
 }
  
