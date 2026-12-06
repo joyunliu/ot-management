@@ -23,7 +23,7 @@
 只在 P2_activities 尾端追加 libraryScope（case 表示個案活動，空白相容既有共用活動），P2_assignments 尾端追加 sortOrder。
 適合個案收藏使用既有 assignments 的 suitable 狀態。沒有新表、沒有刪除或改名欄位，預約結構不變。
 
-正式環境尚未連接，未核實目前私人備份，未執行 migration 或部署。
+2026-12-06 已核對本版私人備份、完成真實 Sheets 副本測試與正式欄位追加。Apps Script 已更新至第 5 版，網址及權限不變。
 部署前應：
 1. 暫停寫入並建立且核對私人試算表副本。
 2. 在獨立副本更新 shared/clinical.js 對應的 ClinicalDomain.gs 及 backend/Clinical.gs。
@@ -37,10 +37,10 @@
 
 ## 本次驗證結果
 - 起點：GitHub main a252770c08e9c2f06ce80bac1954cd3548faa758。
-- npm test：69 通過、0 失敗（包含 Playwright 1280 / 390 桌面手機，以及既有登入、預約、收入與病歷相關回歸）。
+- npm test：72 通過、0 失敗（包含 Playwright 1280 / 390 桌面手機，以及既有登入、預約、收入與病歷相關回歸）。
 - node --check phase2.js、shared/clinical.js 及 git diff --check 通過。
 - 專案沒有 build、lint、typecheck script，也不是 TypeScript 專案，因此未宣稱執行這些不存在的指令。
-- 測試使用虛構資料及 Apps Script / Sheets 替身，沒有連接正式試算表。真實 Sheets migration、正式登入及跨裝置驗收尚未執行，不等於已正式部署。
+- 本機測試使用虛構資料及 Apps Script / Sheets 替身；另外在私人真實 Sheets 副本通過 22 項檢查。正式 migration 已驗證僅追加兩個欄位，所有原欄位與其他表內容保留。未在正式資料寫入測試個案；正式網站登入後的人工操作及跨真實裝置驗收尚待使用者確認。
 
 ## 真實試算表部署驗證
 本次已透過 Apps Script 擁有者執行，新增 backend/PreparationRelease.gs 管理員函式（不在網頁 API 白名單）。
