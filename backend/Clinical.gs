@@ -53,3 +53,20 @@ function setupPhase2Test(){
  assertWritable();if(clinicalAvailable())return;
  var ss=SpreadsheetApp.openById(props().getProperty('OT_SHEET_ID'));provisionClinicalTables(ss);seedClinicalTables(ss);props().setProperty('OT_PHASE2_READY','1');
 }
+
+/* Run only after checking the private backup. Adds trailing columns; no row rewrite. */
+function migratePreparationColumns(){
+ assertWritable();
+ var lock=LockService.getScriptLock();if(!lock.tryLock(30000))fail('目前有其他寫入');
+ try{
+  var ss=SpreadsheetApp.openById(props().getProperty('OT_SHEET_ID'));
+  ['activities','assignments'].forEach(function(k){
+   var sh=clinicalSheet(k,ss),fields=Clinical.schema[k],old=fields.slice(0,-1);
+   var header=sh.getRange(1,1,1,fields.length).getValues()[0];
+   if(JSON.stringify(header)===JSON.stringify(fields))return;
+   if(JSON.stringify(header.slice(0,-1))!==JSON.stringify(old)||header.at(-1)!=='')fail('既有欄位不符，停止 migration');
+   if(sh.getMaxColumns()<fields.length)sh.insertColumnsAfter(sh.getMaxColumns(),fields.length-sh.getMaxColumns());
+   sh.getRange(1,fields.length,1,1).setValues([[fields.at(-1)]]);
+  });
+ }finally{lock.releaseLock();}
+}
