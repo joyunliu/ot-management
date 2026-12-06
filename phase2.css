@@ -5,3 +5,7 @@
 #preparation-dialog fieldset {display:grid;gap:10px;border:1px solid #ddd;border-radius:10px;padding:12px}
 #preparation-dialog label {line-height:1.6}
 .p2-activity .p2-row .btn {min-height:44px;min-width:44px}
+
+.preparation-dialog-heading{position:sticky;top:0;z-index:1;display:flex;align-items:flex-start;gap:12px;padding-bottom:12px;background:var(--card)}
+.preparation-dialog-heading h2{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}
+.preparation-dialog-heading>.btn{flex-shrink:0;min-width:44px;min-height:44px;margin:0}
