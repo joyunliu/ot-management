@@ -7,7 +7,7 @@ test('第二階段桌機與手機：四個入口、多人分配、文件、目�
   assert.equal(await page.locator('#main .stat-grid .stat').count(),1);assert.ok(await page.getByText('今日課程',{exact:false}).count());
   await page.getByRole('button',{name:'快速新增活動靈感',exact:true}).click();const quick=page.locator('#idea-dialog form').filter({has:page.getByRole('button',{name:'儲存活動靈感',exact:true})}).first();
   await quick.locator('[name=title]').fill('快速靈感 '+width);await quick.getByRole('button',{name:'儲存活動靈感',exact:true}).click();await page.waitForFunction(t=>P2.activities.some(a=>a.title===t),'快速靈感 '+width);assert.equal(await page.locator('#main form [name=title]').first().inputValue(),'');
-  await page.click('#bn-activities');await page.getByRole('button',{name:'＋ 新增活動',exact:true}).click();const form=page.locator('#p2-panel form');
+  await page.click('#bn-activities');await page.getByRole('button',{name:'新增活動',exact:true}).click();const form=page.locator('#p2-panel form');
   await form.locator('[name=title]').fill('測試共用活動 '+width);await form.locator('[name=description]').fill('內容 <script>window.bad=1</script>');
   await form.locator('[name=tagIds][value="ability-0-2"]').check();await form.getByText('詳細活動資料（選填）',{exact:true}).click();await form.locator('[name=materials]').fill('彩色骰子\n彩色積木');
   await form.getByText('分配給多位個案',{exact:true}).click();await form.locator('[name=caseIds][value=c1]').check();await form.locator('[name=caseIds][value=c2]').check();assert.match(await form.locator('[data-selected-count]').textContent(),/2/);
