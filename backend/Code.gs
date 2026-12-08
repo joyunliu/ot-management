@@ -89,6 +89,7 @@ function dispatch(q){
   if(q.table==='goals'&&typeof clinicalAvailable==='function'&&clinicalAvailable()){var goalLinks=clinicalRead().goalTags;if(goalLinks.some(function(r){return !rows.some(function(g){return g[0]===r.goalId;});}))fail('目標已關聯能力標籤，請改為已達成以保留歷史',409);}
   if(q.table!=='settings'){assertIds(old);assertIds(rows);}
   if(q.table==='appts'){
+   var retained=legacyDeletionRows(old,rows);if(retained)return deleteAppointmentRows(old,retained);
    var patches=legacyStatusPatches(old,rows);
    if(patches&&patches.length){writeStatusPatches(patches);patches.forEach(function(p){old[p.index][7]=p.status;});return {revision:revision(old)};}
    var existing={};old.forEach(function(r){existing[r[0]]=r;});
@@ -146,6 +147,34 @@ function legacyStatusPatches(old,rows){
   if(n[7]!==expected[7]){if(!['upcoming','done'].includes(expected[7])||!['upcoming','done'].includes(n[7]))fail('預約狀態格式錯誤');patches.push({index:i,status:n[7]});}
  }
  return patches;
+}
+// Recognize a pure deletion despite the old client's load/save defaults.
+// Use original records for the response; never rewrite untouched cells.
+function legacyDeletionRows(old,rows){
+ if(rows.length>=old.length)return null;
+ var byId={},keep={};old.forEach(function(r){byId[r[0]]=r;});
+ for(var i=0;i<rows.length;i++){
+  var n=rows[i],before=byId[n[0]];if(!before)return null;
+  var changes=legacyStatusPatches([before],[n]);if(!changes||changes.length)return null;
+  keep[n[0]]=true;
+ }
+ var retained=old.filter(function(r){return keep[r[0]];});
+ if(retained.some(function(r,i){return r[0]!==rows[i][0];}))return null;
+ return retained;
+}
+function deleteAppointmentRows(old,retained,spreadsheet){
+ var keep={};retained.forEach(function(r){keep[r[0]]=true;});
+ var sh=sheet('appts',spreadsheet),requests=[];
+ // Descending physical row indices prevent earlier deletions shifting later targets.
+ for(var i=old.length-1;i>=0;i--)if(!keep[old[i][0]])requests.push({deleteDimension:{range:{sheetId:sh.getSheetId(),dimension:'ROWS',startIndex:i+1,endIndex:i+2}}});
+ var result={revision:revision(retained)};
+ if(typeof clinicalAvailable==='function'&&clinicalAvailable()){
+  var before=clinicalRead(spreadsheet),after=JSON.parse(JSON.stringify(before));Clinical.reconcile(after,retained.map(rowAppt));
+  requests=requests.concat(clinicalWriteRequests(before,after,spreadsheet));
+  result.clinical=after;result.clinicalRevision=clinicalVersion(after);
+ }
+ if(requests.length)atomicWrite(requests,spreadsheet&&spreadsheet.getId());
+ return result;
 }
 function rowAppt(r){return {id:r[0],caseId:r[1],date:r[2],time:r[3],duration:+r[4],fee:+r[5],note:r[6],status:r[7],type:r[8],groupSize:+r[9],timeSlot:r[10]};}
 function validateAppt(a){if(!OT.parseDate(a.date)||!Number.isFinite(OT.minutes(a.time))||!Number.isFinite(a.duration)||a.duration<=0||a.duration>1440||OT.minutes(a.time)+a.duration>1440||!Number.isFinite(a.fee)||a.fee<0||!['individual','group','assess_init','assess_follow'].includes(a.type)||!['upcoming','done'].includes(a.status))fail('預約資料格式錯誤');}

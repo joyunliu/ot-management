@@ -11,7 +11,7 @@ function harness({cacheReads=false}={}){
  const c={Date:Clock,ScriptApp:{getOAuthToken:()=> 'isolated-token'},UrlFetchApp:{fetch(url,opts){
   const requests=JSON.parse(opts.payload).requests;writes.push(...requests);const snapshot=JSON.stringify(tables);
   let triggered=false;
-  try{for(const request of requests){if(!request.updateCells)continue;const {range,rows}=request.updateCells;const table=tables[Object.keys(tables)[range.sheetId]];
+  try{for(const request of requests){if(request.deleteDimension){const range=request.deleteDimension.range;if(range.dimension!=='ROWS')throw Error('unsupported dimension');tables[Object.keys(tables)[range.sheetId]].splice(range.startIndex,range.endIndex-range.startIndex);continue;}if(!request.updateCells)continue;const {range,rows}=request.updateCells;const table=tables[Object.keys(tables)[range.sheetId]];
    for(let i=range.startRowIndex;i<range.endRowIndex;i++){
     const row=rows[i-range.startRowIndex]?.values?.map(v=>v.userEnteredValue.stringValue??v.userEnteredValue.numberValue??'')||[];
     if(faultDate&&row[2]===faultDate){if(!faultAfter)throw Error('injected');triggered=true;}
